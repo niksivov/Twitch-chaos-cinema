@@ -1,0 +1,371 @@
+[gd_scene format=3 uid="uid://d17776g8quyij"]
+
+[ext_resource type="Script" uid="uid://qjrt8hgbk5uc" path="res://scripts/registration.gd" id="1_script"]
+[ext_resource type="Texture2D" uid="uid://bpd4fkdx7c7av" path="res://assets/backgrounds/registration_background.png" id="2_bg"]
+[ext_resource type="Texture2D" uid="uid://dmagv541gp10u" path="res://logo.png" id="3_logo"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card_normal"]
+bg_color = Color(1, 1, 1, 0.95)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_normal"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.97, 0.98, 1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.65, 0.74, 0.84, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_focus"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_join_normal"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_join_pressed"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.06, 0.16, 0.28, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_join_hover"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.14, 0.33, 0.54, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_join_disabled"]
+content_margin_left = 12.0
+content_margin_top = 8.0
+content_margin_right = 12.0
+content_margin_bottom = 8.0
+bg_color = Color(0.6, 0.68, 0.76, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[node name="Registration" type="Control" unique_id=1148835275]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="BackgroundLayer" type="CanvasLayer" parent="." unique_id=743818473]
+layer = -100
+
+[node name="Background" type="TextureRect" parent="BackgroundLayer" unique_id=1744516145]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="LogoShadow" type="TextureRect" parent="." unique_id=1216395648]
+modulate = Color(0.05, 0.13, 0.22, 0.22)
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.1
+anchor_right = 0.9
+offset_top = 2.0
+offset_bottom = 343.333
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("3_logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Logo" type="TextureRect" parent="." unique_id=1695989322]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.1
+anchor_right = 0.9
+offset_left = 36.0
+offset_top = 18.0
+offset_right = -35.0
+offset_bottom = 316.0
+grow_horizontal = 2
+mouse_filter = 2
+texture = ExtResource("3_logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CardsCenter" type="CenterContainer" parent="." unique_id=1938290379]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 310.0
+offset_bottom = -42.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Cards" type="HBoxContainer" parent="CardsCenter" unique_id=363009704]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 36
+alignment = 1
+
+[node name="CreateCard" type="PanelContainer" parent="CardsCenter/Cards" unique_id=839769170]
+custom_minimum_size = Vector2(400, 350)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card_normal")
+
+[node name="Margin" type="MarginContainer" parent="CardsCenter/Cards/CreateCard" unique_id=192325204]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="CardsCenter/Cards/CreateCard/Margin" unique_id=1537191654]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="CreateTitle" type="Label" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=569829434]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 24
+text = "Создать игру"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="NameLabel" type="Label" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=1890397052]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.24, 0.42, 0.58, 1)
+theme_override_font_sizes/font_size = 16
+text = "Ваше имя"
+vertical_alignment = 1
+
+[node name="NameEdit" type="LineEdit" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=553129247]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/caret_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/selection_color = Color(0.6, 0.78, 1, 0.45)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_input_normal")
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+
+[node name="ErrorLabel" type="Label" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=608828398]
+visible = false
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.16, 0.16, 1)
+theme_override_font_sizes/font_size = 13
+text = "Введите ваше имя"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Spacer" type="Control" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=927701877]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="CreateButton" type="Button" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=1709497915]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.75)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_join_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_join_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_join_hover")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_join_disabled")
+disabled = true
+text = "Создать игру"
+
+[node name="LanguageSelect" type="OptionButton" parent="CardsCenter/Cards/CreateCard/Margin/Content" unique_id=1849302177]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/font_pressed_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/font_hover_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/font_focus_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_input_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_input_focus")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_input_focus")
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+alignment = 1
+fit_to_longest_item = false
+
+[node name="JoinCard" type="PanelContainer" parent="CardsCenter/Cards" unique_id=56286079]
+custom_minimum_size = Vector2(400, 350)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_card_normal")
+
+[node name="Margin" type="MarginContainer" parent="CardsCenter/Cards/JoinCard" unique_id=1435763236]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="CardsCenter/Cards/JoinCard/Margin" unique_id=1472166858]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="JoinTitle" type="Label" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=1321194240]
+custom_minimum_size = Vector2(0, 36)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 24
+text = "Присоединиться к игре"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="JoinNameLabel" type="Label" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=1781940187]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.24, 0.42, 0.58, 1)
+theme_override_font_sizes/font_size = 16
+text = "Ваше имя"
+vertical_alignment = 1
+
+[node name="JoinNameEdit" type="LineEdit" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=520219864]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/caret_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/selection_color = Color(0.6, 0.78, 1, 0.45)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_input_normal")
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+
+[node name="CodeLabel" type="Label" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=1652513162]
+custom_minimum_size = Vector2(0, 22)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.24, 0.42, 0.58, 1)
+theme_override_font_sizes/font_size = 16
+text = "Код игры"
+vertical_alignment = 1
+
+[node name="CodeEdit" type="LineEdit" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=1627303417]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/caret_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_colors/selection_color = Color(0.6, 0.78, 1, 0.45)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_input_normal")
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+placeholder_text = "4 символа"
+alignment = 1
+max_length = 4
+
+[node name="ErrorLabel" type="Label" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=219576145]
+visible = false
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.16, 0.16, 1)
+theme_override_font_sizes/font_size = 13
+text = "Игра с таким кодом не найдена"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Spacer" type="Control" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=835389814]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="JoinAsPlayerButton" type="Button" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=1180335369]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.75)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_join_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_join_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_join_hover")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_join_disabled")
+disabled = true
+text = "Присоединиться как игрок"
+
+[node name="JoinAsGuestButton" type="Button" parent="CardsCenter/Cards/JoinCard/Margin/Content" unique_id=227193941]
+custom_minimum_size = Vector2(0, 42)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.75)
+theme_override_font_sizes/font_size = 18
+theme_override_styles/normal = SubResource("StyleBoxFlat_join_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_join_pressed")
+theme_override_styles/hover = SubResource("StyleBoxFlat_join_hover")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_join_disabled")
+disabled = true
+text = "Присоединиться как зритель"

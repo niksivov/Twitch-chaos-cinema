@@ -1,0 +1,259 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/game.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/backgrounds/game_background.png" id="2_bg"]
+[ext_resource type="PackedScene" path="res://scenes/components/actor_slot.tscn" id="3_slot"]
+[ext_resource type="PackedScene" path="res://scenes/components/timer_badge.tscn" id="4_timer"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_poster"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 0.96)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_subtitle"]
+content_margin_left = 28.0
+content_margin_top = 8.0
+content_margin_right = 28.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.09, 0.23, 0.39, 0.9)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0, 0, 0.16)
+shadow_offset = Vector2(0, 2)
+shadow_size = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ready_normal"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ready_hover"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.14, 0.33, 0.54, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ready_pressed"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.06, 0.16, 0.28, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_ready_disabled"]
+content_margin_left = 16.0
+content_margin_top = 6.0
+content_margin_right = 16.0
+content_margin_bottom = 6.0
+bg_color = Color(0.6, 0.68, 0.76, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[node name="Game" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="BackgroundLayer" type="CanvasLayer" parent="."]
+layer = -100
+
+[node name="Background" type="TextureRect" parent="BackgroundLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
+mouse_filter = 2
+
+[node name="SubtitleCenter" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 4.0
+offset_bottom = 60.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="SubtitlePlate" type="PanelContainer" parent="SubtitleCenter"]
+custom_minimum_size = Vector2(900, 56)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_subtitle")
+
+[node name="Subtitle" type="Label" parent="SubtitleCenter/SubtitlePlate"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 28
+text = "Фильм 1. Предложи своих актёров на роли (0/3)"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="TimerLabel" parent="." instance=ExtResource("4_timer")]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -116.0
+offset_top = 12.0
+offset_right = -24.0
+offset_bottom = 68.0
+grow_horizontal = 0
+
+[node name="Board" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 62.0
+offset_bottom = -220.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 56
+alignment = 1
+
+[node name="Cast" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(260, 420)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Cast1" parent="Board/Cast" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Cast2" parent="Board/Cast" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Cast3" parent="Board/Cast" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="PosterHolder" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(250, 372)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="PosterFrame" type="PanelContainer" parent="Board/PosterHolder"]
+custom_minimum_size = Vector2(250, 372)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_poster")
+
+[node name="Poster" type="TextureRect" parent="Board/PosterHolder/PosterFrame"]
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="FilmTitle" type="Label" parent="Board/PosterHolder"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Slots" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(260, 420)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="Slot1" parent="Board/Slots" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Slot2" parent="Board/Slots" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Slot3" parent="Board/Slots" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="DeckArea" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -216.0
+offset_bottom = -4.0
+grow_horizontal = 2
+grow_vertical = 0
+theme_override_constants/separation = 6
+alignment = 1
+
+[node name="ReadyButton" type="Button" parent="DeckArea"]
+custom_minimum_size = Vector2(260, 40)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(1, 1, 1, 0.75)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_ready_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_ready_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_ready_pressed")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_ready_disabled")
+disabled = true
+text = "Готово"
+
+[node name="DeckSlots" type="HBoxContainer" parent="DeckArea"]
+layout_mode = 2
+theme_override_constants/separation = 16
+alignment = 1
+

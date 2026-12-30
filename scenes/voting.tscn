@@ -1,0 +1,450 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/voting.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/backgrounds/game_background.png" id="2_bg"]
+[ext_resource type="PackedScene" path="res://scenes/components/actor_slot.tscn" id="3_slot"]
+[ext_resource type="PackedScene" path="res://scenes/components/game_code_badge.tscn" id="4_badge"]
+[ext_resource type="PackedScene" path="res://scenes/components/timer_badge.tscn" id="5_timer"]
+[ext_resource type="Texture2D" path="res://like.png" id="6_like"]
+[ext_resource type="Script" path="res://scripts/points_token.gd" id="7_token"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_poster"]
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 0.96)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.2)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status"]
+content_margin_left = 28.0
+content_margin_top = 8.0
+content_margin_right = 28.0
+content_margin_bottom = 8.0
+bg_color = Color(1, 1, 1, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.09, 0.23, 0.39, 0.9)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0, 0, 0, 0.16)
+shadow_offset = Vector2(0, 2)
+shadow_size = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vote_normal"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vote_hover"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0.14, 0.33, 0.54, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0, 0, 0, 0.18)
+shadow_size = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_vote_pressed"]
+content_margin_left = 16.0
+content_margin_top = 8.0
+content_margin_right = 16.0
+content_margin_bottom = 8.0
+bg_color = Color(0.06, 0.16, 0.28, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_result_popup"]
+content_margin_left = 16.0
+content_margin_top = 16.0
+content_margin_right = 16.0
+content_margin_bottom = 16.0
+bg_color = Color(1, 1, 1, 0.98)
+border_width_left = 4
+border_width_top = 4
+border_width_right = 4
+border_width_bottom = 4
+border_color = Color(0.09, 0.23, 0.39, 1)
+corner_radius_top_left = 16
+corner_radius_top_right = 16
+corner_radius_bottom_right = 16
+corner_radius_bottom_left = 16
+shadow_color = Color(0, 0, 0, 0.22)
+shadow_size = 6
+
+[node name="Voting" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="BackgroundLayer" type="CanvasLayer" parent="."]
+layer = -100
+
+[node name="Background" type="TextureRect" parent="BackgroundLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
+mouse_filter = 2
+
+[node name="StatusCenter" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 4.0
+offset_bottom = 60.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="StatusPlate" type="PanelContainer" parent="StatusCenter"]
+custom_minimum_size = Vector2(660, 56)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_status")
+
+[node name="StatusLabel" type="Label" parent="StatusCenter/StatusPlate"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 28
+text = "Ожидание"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="TimerLabel" parent="." instance=ExtResource("5_timer")]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -116.0
+offset_top = 14.0
+offset_right = -24.0
+offset_bottom = 70.0
+grow_horizontal = 0
+
+[node name="Board" type="HBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = 80.0
+offset_bottom = -80.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_constants/separation = 24
+alignment = 1
+
+[node name="FilmColumn" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(300, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="Label" parent="Board/FilmColumn"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 18
+text = ""
+horizontal_alignment = 1
+
+[node name="Film1" parent="Board/FilmColumn" instance=ExtResource("3_slot")]
+custom_minimum_size = Vector2(300, 128)
+layout_mode = 2
+
+[node name="Film2" parent="Board/FilmColumn" instance=ExtResource("3_slot")]
+custom_minimum_size = Vector2(300, 128)
+layout_mode = 2
+
+[node name="Film3" parent="Board/FilmColumn" instance=ExtResource("3_slot")]
+custom_minimum_size = Vector2(300, 128)
+layout_mode = 2
+
+[node name="PosterHolder" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(250, 372)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+alignment = 0
+
+[node name="TopSpacer" type="Control" parent="Board/PosterHolder"]
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="PosterFrame" type="PanelContainer" parent="Board/PosterHolder"]
+custom_minimum_size = Vector2(250, 372)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_poster")
+
+[node name="Poster" type="TextureRect" parent="Board/PosterHolder/PosterFrame"]
+layout_mode = 2
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="FilmTitle" type="Label" parent="Board/PosterHolder"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="PlayerOne" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(260, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="Label" parent="Board/PlayerOne"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 18
+text = ""
+horizontal_alignment = 1
+
+[node name="Pick1" parent="Board/PlayerOne" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Pick2" parent="Board/PlayerOne" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Pick3" parent="Board/PlayerOne" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="VoteButton" type="Button" parent="Board/PlayerOne"]
+custom_minimum_size = Vector2(0, 102)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_vote_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_vote_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_vote_pressed")
+icon = ExtResource("6_like")
+icon_alignment = 1
+expand_icon = true
+
+[node name="ResultPopup" type="PanelContainer" parent="Board/PlayerOne"]
+visible = false
+custom_minimum_size = Vector2(260, 522)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_result_popup")
+
+[node name="Content" type="VBoxContainer" parent="Board/PlayerOne/ResultPopup"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="PlayerName" type="Label" parent="Board/PlayerOne/ResultPopup/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+max_lines_visible = 2
+
+[node name="Avatar" type="TextureRect" parent="Board/PlayerOne/ResultPopup/Content"]
+custom_minimum_size = Vector2(180, 180)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Spacer" type="Control" parent="Board/PlayerOne/ResultPopup/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="IconSlot" type="Control" parent="Board/PlayerOne/ResultPopup/Content"]
+custom_minimum_size = Vector2(72, 72)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="LikeIcon" type="TextureRect" parent="Board/PlayerOne/ResultPopup/Content/IconSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("6_like")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PointsToken" type="Control" parent="Board/PlayerOne/ResultPopup/Content/IconSlot"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("7_token")
+
+[node name="VoteCount" type="Label" parent="Board/PlayerOne/ResultPopup/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 42
+horizontal_alignment = 1
+vertical_alignment = 1
+clip_text = true
+
+[node name="PlayerTwo" type="VBoxContainer" parent="Board"]
+custom_minimum_size = Vector2(260, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+
+[node name="Header" type="Label" parent="Board/PlayerTwo"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 18
+text = ""
+horizontal_alignment = 1
+
+[node name="Pick1" parent="Board/PlayerTwo" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Pick2" parent="Board/PlayerTwo" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="Pick3" parent="Board/PlayerTwo" instance=ExtResource("3_slot")]
+layout_mode = 2
+
+[node name="VoteButton" type="Button" parent="Board/PlayerTwo"]
+custom_minimum_size = Vector2(0, 102)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 20
+theme_override_styles/normal = SubResource("StyleBoxFlat_vote_normal")
+theme_override_styles/hover = SubResource("StyleBoxFlat_vote_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_vote_pressed")
+icon = ExtResource("6_like")
+icon_alignment = 1
+expand_icon = true
+
+[node name="ResultPopup" type="PanelContainer" parent="Board/PlayerTwo"]
+visible = false
+custom_minimum_size = Vector2(260, 522)
+layout_mode = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_result_popup")
+
+[node name="Content" type="VBoxContainer" parent="Board/PlayerTwo/ResultPopup"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 10
+
+[node name="PlayerName" type="Label" parent="Board/PlayerTwo/ResultPopup/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.07, 0.2, 0.34, 1)
+theme_override_font_sizes/font_size = 22
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+max_lines_visible = 2
+
+[node name="Avatar" type="TextureRect" parent="Board/PlayerTwo/ResultPopup/Content"]
+custom_minimum_size = Vector2(180, 180)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Spacer" type="Control" parent="Board/PlayerTwo/ResultPopup/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="IconSlot" type="Control" parent="Board/PlayerTwo/ResultPopup/Content"]
+custom_minimum_size = Vector2(72, 72)
+layout_mode = 2
+size_flags_horizontal = 4
+mouse_filter = 2
+
+[node name="LikeIcon" type="TextureRect" parent="Board/PlayerTwo/ResultPopup/Content/IconSlot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("6_like")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="PointsToken" type="Control" parent="Board/PlayerTwo/ResultPopup/Content/IconSlot"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("7_token")
+
+[node name="VoteCount" type="Label" parent="Board/PlayerTwo/ResultPopup/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.09, 0.23, 0.39, 1)
+theme_override_font_sizes/font_size = 42
+horizontal_alignment = 1
+vertical_alignment = 1
+clip_text = true
+
+[node name="GameCodeBadge" parent="." instance=ExtResource("4_badge")]
+
