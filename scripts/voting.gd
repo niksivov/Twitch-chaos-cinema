@@ -118,7 +118,7 @@ func _ready() -> void:
 	vote_button_one.button_up.connect(_on_vote_button_up.bind(0))
 	vote_button_two.button_up.connect(_on_vote_button_up.bind(1))
 	_refresh(true)
-	_maybe_show_rules()
+	await _maybe_show_rules()
 
 
 func _maybe_show_rules() -> void:
@@ -135,20 +135,24 @@ func _maybe_show_rules() -> void:
 		rules_key = "voting_guest_r3" if is_guest else "voting_r3"
 	if GameState.has_rules_shown(rules_key):
 		return
-	_show_rules(rules_key, rules_key)
+	await _show_rules(rules_key, rules_key)
 
 
 func _show_rules(stage: String, rules_key: String) -> void:
 	_rules_active = true
 	timer_label.visible = false
-	GameState.mark_rules_shown(rules_key)
-	VotingState.pause_vote_for_rules()
+	await GameState.mark_rules_shown(rules_key)
+	await VotingState.pause_vote_for_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	RulesOverlay.play(stage)
 	await RulesOverlay.finished
 	if not is_inside_tree() or _leaving:
 		return
 	_rules_active = false
-	VotingState.anchor_vote_after_rules()
+	await VotingState.anchor_vote_after_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	_refresh(true)
 	if (
 		not _leaving
@@ -175,7 +179,7 @@ func _refresh_interval() -> float:
 		_current_phase == VotingState.VOTING_PHASE_RESULTS
 		and _results_exit_started
 		and _results_deadline > 0.0
-		and Time.get_unix_time_from_system() >= _results_deadline
+		and GameState.now() >= _results_deadline
 	):
 		return RESULTS_END_POLL
 	return REFRESH_INTERVAL
@@ -188,7 +192,7 @@ func _update_vote_timer() -> void:
 
 	timer_label.visible = true
 	var time_left := maxf(
-		_vote_deadline - Time.get_unix_time_from_system(),
+		_vote_deadline - GameState.now(),
 		0.0,
 	)
 	var seconds := ceili(time_left)
@@ -317,7 +321,7 @@ func _show_results(index: int) -> void:
 	var voting := VotingState.get_voting()
 	var results_at := float(voting.get("results_at", 0.0))
 	if results_at <= 0.0:
-		results_at = Time.get_unix_time_from_system()
+		results_at = GameState.now()
 	_results_deadline = results_at + VotingState.RESULTS_SECONDS
 	_results_exit_started = false
 	_start_results_entrance()
@@ -675,7 +679,7 @@ func _update_results_exit() -> void:
 		return
 	if _current_phase != VotingState.VOTING_PHASE_RESULTS:
 		return
-	if Time.get_unix_time_from_system() >= _results_deadline - RESULTS_EXIT_TIME:
+	if GameState.now() >= _results_deadline - RESULTS_EXIT_TIME:
 		_results_exit_started = true
 		_play_results_exit()
 
@@ -898,7 +902,10 @@ func _on_vote_pressed(choice: int) -> void:
 		status_label.text = Loc.t("status_waiting")
 		_hide_vote_buttons()
 		return
-	if not VotingState.save_vote(index, choice):
+	var saved: bool = await VotingState.save_vote(index, choice)
+	if not is_inside_tree() or _leaving:
+		return
+	if not saved:
 		status_label.text = Loc.t("voting_save_failed")
 		return
 	_vote_commit_locked = true

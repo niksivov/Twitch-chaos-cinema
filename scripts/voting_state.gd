@@ -18,7 +18,7 @@ var _clock_elapsed := 0.0
 
 
 func _process(delta: float) -> void:
-	if GameState.game_code.is_empty():
+	if GameState.is_remote() or GameState.game_code.is_empty():
 		return
 	_clock_elapsed += delta
 	if _clock_elapsed < TICK_INTERVAL:
@@ -57,8 +57,8 @@ func _tick() -> void:
 		return
 	var results_at := float(voting.get("results_at", 0.0))
 	if results_at <= 0.0:
-		results_at = Time.get_unix_time_from_system()
-	if Time.get_unix_time_from_system() >= results_at + RESULTS_SECONDS:
+		results_at = GameState.now()
+	if GameState.now() >= results_at + RESULTS_SECONDS:
 		advance_voting()
 
 
@@ -70,7 +70,7 @@ func _tick_round_transition() -> void:
 	var deadline := get_round_transition_deadline()
 	if deadline <= 0.0:
 		return
-	if Time.get_unix_time_from_system() < deadline:
+	if GameState.now() < deadline:
 		return
 	GameState.start_next_round()
 
@@ -88,6 +88,8 @@ func get_round_transition_deadline() -> float:
 
 
 func create_voting() -> bool:
+	if GameState.is_remote():
+		return false
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -107,7 +109,7 @@ func create_voting() -> bool:
 	if items.is_empty():
 		phase = VOTING_PHASE_FINISHED
 
-	var now := Time.get_unix_time_from_system()
+	var now := GameState.now()
 	var deadline := 0.0
 	if phase == VOTING_PHASE_VOTING:
 		deadline = now + VOTE_SECONDS
@@ -167,6 +169,10 @@ func get_vote_deadline() -> float:
 
 
 func pause_vote_for_rules() -> bool:
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"pause_vote_for_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -181,7 +187,7 @@ func pause_vote_for_rules() -> bool:
 	if deadline <= 0.0:
 		var created_at := float(voting.get("created_at", 0.0))
 		deadline = created_at + VOTE_SECONDS
-	var target := Time.get_unix_time_from_system() + RULES_PAUSE + VOTE_SECONDS
+	var target := GameState.now() + RULES_PAUSE + VOTE_SECONDS
 	if target <= deadline:
 		return true
 
@@ -191,6 +197,10 @@ func pause_vote_for_rules() -> bool:
 
 
 func anchor_vote_after_rules() -> bool:
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"anchor_vote_after_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -200,7 +210,7 @@ func anchor_vote_after_rules() -> bool:
 	var voting: Dictionary = voting_value
 	if str(voting.get("phase", "")) != VOTING_PHASE_VOTING:
 		return false
-	voting["vote_deadline"] = Time.get_unix_time_from_system() + VOTE_SECONDS
+	voting["vote_deadline"] = GameState.now() + VOTE_SECONDS
 	data["voting"] = voting
 	return GameState.save_session(data)
 
@@ -209,7 +219,7 @@ func get_vote_time_left() -> float:
 	var deadline := get_vote_deadline()
 	if deadline <= 0.0:
 		return 0.0
-	return maxf(deadline - Time.get_unix_time_from_system(), 0.0)
+	return maxf(deadline - GameState.now(), 0.0)
 
 
 func is_vote_time_up() -> bool:
@@ -259,6 +269,8 @@ func get_voting_voter_ids(index: int) -> Array[String]:
 func has_voted(index: int) -> bool:
 	if GameState.participant_id.is_empty():
 		return false
+	if GameState.is_remote():
+		return GameState.get_my_vote(index) >= 0
 	return FileAccess.file_exists(
 		_vote_path(GameState.game_code, index, GameState.participant_id)
 	)
@@ -267,6 +279,10 @@ func has_voted(index: int) -> bool:
 func get_vote(index: int, voter_id: String) -> int:
 	if voter_id.is_empty():
 		return -1
+	if GameState.is_remote():
+		if voter_id != GameState.participant_id:
+			return -1
+		return GameState.get_my_vote(index)
 	var data := _read_json(_vote_path(GameState.game_code, index, voter_id))
 	if data.is_empty():
 		return -1
@@ -276,6 +292,10 @@ func get_vote(index: int, voter_id: String) -> int:
 func save_vote(index: int, choice: int) -> bool:
 	if not _can_vote(index, choice):
 		return false
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"save_vote", {"index": index, "choice": choice}
+		)
 	if has_voted(index):
 		return true
 	return _write_json(
@@ -296,6 +316,8 @@ func all_votes_cast(index: int) -> bool:
 
 
 func publish_voting_results() -> bool:
+	if GameState.is_remote():
+		return false
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -318,12 +340,14 @@ func publish_voting_results() -> bool:
 	results[str(index)] = _count_votes(index)
 	voting["results"] = results
 	voting["phase"] = VOTING_PHASE_RESULTS
-	voting["results_at"] = Time.get_unix_time_from_system()
+	voting["results_at"] = GameState.now()
 	data["voting"] = voting
 	return GameState.save_session(data)
 
 
 func advance_voting() -> bool:
+	if GameState.is_remote():
+		return false
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -343,13 +367,11 @@ func advance_voting() -> bool:
 
 	if index + 1 >= items.size():
 		voting["phase"] = VOTING_PHASE_FINISHED
-		voting["finished_at"] = Time.get_unix_time_from_system()
+		voting["finished_at"] = GameState.now()
 	else:
 		voting["index"] = index + 1
 		voting["phase"] = VOTING_PHASE_VOTING
-		voting["vote_deadline"] = (
-			Time.get_unix_time_from_system() + VOTE_SECONDS
-		)
+		voting["vote_deadline"] = GameState.now() + VOTE_SECONDS
 
 	data["voting"] = voting
 	return GameState.save_session(data)

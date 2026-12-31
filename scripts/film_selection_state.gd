@@ -12,7 +12,7 @@ var _clock_elapsed := 0.0
 
 
 func _process(delta: float) -> void:
-	if GameState.game_code.is_empty():
+	if GameState.is_remote() or GameState.game_code.is_empty():
 		return
 	_clock_elapsed += delta
 	if _clock_elapsed < TICK_INTERVAL:
@@ -61,6 +61,8 @@ func _tick() -> void:
 
 
 func create_selection() -> bool:
+	if GameState.is_remote():
+		return false
 	if not GameState.is_host or GameState.game_code.is_empty():
 		return false
 	var data := GameState.get_session(GameState.game_code)
@@ -123,7 +125,7 @@ func create_selection() -> bool:
 
 	var round1_points := VotingState.get_player_points_for_round(1)
 	var order := _build_turn_order(players, round1_points)
-	var now := Time.get_unix_time_from_system()
+	var now := GameState.now()
 	data["film_choice"] = {
 		"round": 2,
 		"phase": PHASE_CHOOSING,
@@ -146,6 +148,18 @@ func exclude_film(film_id: String) -> bool:
 		return false
 	if GameState.participant_id.is_empty():
 		return false
+	if GameState.is_remote():
+		if GameState.get_current_round(GameState.game_code) != 2:
+			return false
+		if get_current_player_id() != GameState.participant_id:
+			return false
+		if is_turn_time_up():
+			return false
+		if not get_remaining_film_ids().has(film_id):
+			return false
+		return await GameState.send_remote_command(
+			"exclude_film", {"film_id": film_id}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -212,7 +226,7 @@ func _exclude_random_host() -> void:
 func _apply_exclusion(
 	data: Dictionary, choice: Dictionary, film_id: String, auto: bool
 ) -> bool:
-	var now := Time.get_unix_time_from_system()
+	var now := GameState.now()
 	var remaining := _string_array(choice.get("remaining", []))
 	var removed := ""
 	var new_remaining: Array[String] = []
@@ -332,7 +346,7 @@ func get_turn_time_left() -> float:
 	var deadline := get_turn_deadline()
 	if deadline <= 0.0:
 		return 0.0
-	return maxf(deadline - Time.get_unix_time_from_system(), 0.0)
+	return maxf(deadline - GameState.now(), 0.0)
 
 
 func is_turn_time_up() -> bool:
@@ -341,10 +355,14 @@ func is_turn_time_up() -> bool:
 	var deadline := get_turn_deadline()
 	if deadline <= 0.0:
 		return false
-	return Time.get_unix_time_from_system() >= deadline
+	return GameState.now() >= deadline
 
 
 func pause_turn_for_rules() -> bool:
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"pause_turn_for_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -357,7 +375,7 @@ func pause_turn_for_rules() -> bool:
 	var deadline := float(choice.get("turn_deadline", 0.0))
 	if deadline <= 0.0:
 		deadline = float(choice.get("created_at", 0.0)) + TURN_SECONDS
-	var target := Time.get_unix_time_from_system() + RULES_PAUSE + TURN_SECONDS
+	var target := GameState.now() + RULES_PAUSE + TURN_SECONDS
 	if target <= deadline:
 		return true
 	choice["turn_deadline"] = target
@@ -366,6 +384,10 @@ func pause_turn_for_rules() -> bool:
 
 
 func anchor_turn_after_rules() -> bool:
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"anchor_turn_after_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
 		return false
@@ -375,7 +397,7 @@ func anchor_turn_after_rules() -> bool:
 	var choice: Dictionary = choice_value
 	if str(choice.get("phase", "")) != PHASE_CHOOSING:
 		return false
-	choice["turn_deadline"] = Time.get_unix_time_from_system() + TURN_SECONDS
+	choice["turn_deadline"] = GameState.now() + TURN_SECONDS
 	data["film_choice"] = choice
 	return GameState.save_session(data)
 

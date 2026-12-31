@@ -36,6 +36,12 @@ const TRANSLATIONS := {
 			"В игре уже максимум зрителей (%d), можно присоединиться как игрок"
 		),
 		"reg_err_guests_full": "В игре уже максимум зрителей (%d)",
+		"session_expired": (
+			"Сессия истекла — создайте игру заново или присоединитесь по коду"
+		),
+		"rate_limited": "Слишком много запросов — подождите немного",
+		"net_err_connection": "Нет соединения с сервером",
+		"net_err_timeout": "Сервер не отвечает — попробуйте ещё раз",
 		"lobby_code": "Код игры: %s",
 		"lobby_players_title": "Игроки (%d/%d)",
 		"lobby_guests_title": "Зрители (%d/%d)",
@@ -147,6 +153,12 @@ const TRANSLATIONS := {
 		"reg_err_guests_full": (
 			"The game already has the maximum number of spectators (%d)"
 		),
+		"session_expired": (
+			"The session has expired — create a game again or join by code"
+		),
+		"rate_limited": "Too many requests — please wait a bit",
+		"net_err_connection": "No connection to the server",
+		"net_err_timeout": "The server is not responding — please try again",
 		"lobby_code": "Game Code: %s",
 		"lobby_players_title": "Players (%d/%d)",
 		"lobby_guests_title": "Spectators (%d/%d)",

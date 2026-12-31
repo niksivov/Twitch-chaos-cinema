@@ -93,9 +93,9 @@ func _ready() -> void:
 	elif match_round >= 3:
 		rules_stage = "draft_r3"
 	if not has_state and not GameState.has_rules_shown(rules_stage):
-		_show_rules(rules_stage)
+		await _show_rules(rules_stage)
 		return
-	_begin_draft(not has_state)
+	await _begin_draft(not has_state)
 
 
 func _process(delta: float) -> void:
@@ -116,18 +116,23 @@ func _process(delta: float) -> void:
 func _show_rules(stage: String) -> void:
 	_rules_active = true
 	_set_stage_visible(false)
-	GameState.mark_rules_shown(stage)
+	await GameState.mark_rules_shown(stage)
+	if not is_inside_tree() or _transition_started:
+		return
 	RulesOverlay.play(stage)
 	await RulesOverlay.finished
 	if not is_inside_tree() or _transition_started:
 		return
 	_rules_active = false
 	_set_stage_visible(true)
-	_begin_draft(true)
+	await _begin_draft(true)
 
 
 func _begin_draft(animate_choices: bool) -> void:
-	if not MatchClock.begin_draft():
+	var started: bool = await MatchClock.begin_draft()
+	if not is_inside_tree() or _transition_started:
+		return
+	if not started:
 		_show_error(Loc.t("draft_start_failed"))
 		return
 	_sync_state(true, animate_choices)
@@ -178,7 +183,7 @@ func _sync_state(force: bool, animate_choices: bool = false) -> void:
 
 	_time_left = maxf(
 		float(state.get("deadline", 0.0))
-		- Time.get_unix_time_from_system(),
+		- GameState.now(),
 		0.0,
 	)
 	var deck_ids := _state_ids(state.get("deck", []))
@@ -307,7 +312,10 @@ func _on_actor_chosen(actor: Dictionary, card: ActorCard) -> void:
 		return
 
 	_selection_locked = true
-	if not MatchClock.pick_draft_actor(actor_id):
+	var picked: bool = await MatchClock.pick_draft_actor(actor_id)
+	if not is_inside_tree() or _transition_started:
+		return
+	if not picked:
 		_selection_locked = false
 		_sync_state(true)
 		return

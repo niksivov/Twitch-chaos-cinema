@@ -387,14 +387,14 @@ func _check_ready() -> void:
 	if current_round == 2 and not GameState.has_film_rounds(GameState.game_code):
 		if FilmSelectionState.has_selection():
 			if FilmSelectionState.is_finished():
-				if GameState.is_host:
+				if not GameState.is_remote() and GameState.is_host:
 					GameState.create_film_rounds_from_choice()
 				return
 			_open_scene(FILM_CHOICE_SCENE)
 			return
 		if not GameState.are_all_players_drafted(GameState.game_code):
 			return
-		if GameState.is_host:
+		if not GameState.is_remote() and GameState.is_host:
 			FilmSelectionState.create_selection()
 			if (
 				FilmSelectionState.has_selection()
@@ -413,7 +413,7 @@ func _check_ready() -> void:
 
 
 func _create_film_rounds() -> void:
-	if not GameState.is_host:
+	if GameState.is_remote() or not GameState.is_host:
 		return
 	GameState.create_film_rounds()
 
@@ -427,7 +427,8 @@ func _check_film_progress() -> void:
 		return
 
 	if (
-		GameState.is_host
+		not GameState.is_remote()
+		and GameState.is_host
 		and GameState.all_players_finished_films(GameState.game_code)
 	):
 		VotingState.create_voting()

@@ -134,7 +134,10 @@ func _on_restart_pressed() -> void:
 		return
 	restart_button.disabled = true
 	home_button.disabled = true
-	if not MatchClock.restart_match():
+	var restarted: bool = await MatchClock.restart_match()
+	if not is_inside_tree() or _leaving:
+		return
+	if not restarted:
 		restart_button.disabled = false
 		home_button.disabled = false
 		return

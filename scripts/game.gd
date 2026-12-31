@@ -92,15 +92,17 @@ func _ready() -> void:
 	elif _match_round >= 3:
 		rules_stage = "game_r3"
 	if films_done == 0 and not GameState.has_rules_shown(rules_stage):
-		_show_rules(rules_stage)
+		await _show_rules(rules_stage)
 
 
 func _show_rules(stage: String) -> void:
 	_rules_active = true
 	_update_ready_button()
 	timer_label.visible = false
-	GameState.mark_rules_shown(stage)
-	MatchClock.pause_film_clock_for_rules()
+	await GameState.mark_rules_shown(stage)
+	await MatchClock.pause_film_clock_for_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	RulesOverlay.play(stage)
 	await RulesOverlay.finished
 	if not is_inside_tree() or _leaving:
@@ -108,7 +110,9 @@ func _show_rules(stage: String) -> void:
 	_rules_active = false
 	if _timer_expired:
 		return
-	MatchClock.anchor_film_clock_after_rules()
+	await MatchClock.anchor_film_clock_after_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	_time_left = MatchClock.get_film_time_left()
 	_update_timer_label()
 	_update_ready_button()
@@ -399,7 +403,9 @@ func _on_slot_pressed(slot: ActorSlot) -> void:
 	if _placed_by_slot.has(slot_index):
 		_placed_by_slot.erase(slot_index)
 		slot.setup({}, Loc.t("slot_free"), _slot_character(slot_index))
-		_save_progress()
+		await _save_progress()
+		if not is_inside_tree() or _leaving:
+			return
 		_refresh_deck_cards()
 		_update_plate_text()
 		_update_ready_button()
@@ -415,7 +421,9 @@ func _on_slot_pressed(slot: ActorSlot) -> void:
 	_placed_by_slot[slot_index] = _selected_actor_id
 	slot.setup(actor, Loc.t("slot_free"), _slot_character(slot_index))
 	_selected_actor_id = ""
-	_save_progress()
+	await _save_progress()
+	if not is_inside_tree() or _leaving:
+		return
 	_refresh_deck_cards()
 	_update_plate_text()
 	_update_ready_button()
@@ -425,7 +433,7 @@ func _save_progress() -> void:
 	var actor_ids: Array[String] = []
 	for slot_index in range(SLOT_COUNT):
 		actor_ids.append(str(_placed_by_slot.get(slot_index, "")))
-	MatchClock.save_film_progress(_round_number, actor_ids)
+	await MatchClock.save_film_progress(_round_number, actor_ids)
 
 
 func _on_ready_pressed() -> void:
@@ -433,7 +441,7 @@ func _on_ready_pressed() -> void:
 		return
 	if _placed_by_slot.size() < SLOT_COUNT:
 		return
-	_finish_round()
+	await _finish_round()
 
 
 func _finish_round() -> void:
@@ -446,9 +454,12 @@ func _finish_round() -> void:
 	for slot_index in range(SLOT_COUNT):
 		actor_ids.append(str(_placed_by_slot.get(slot_index, "")))
 
-	if not GameState.save_film_lineup(
+	var saved: bool = await GameState.save_film_lineup(
 		_round_number, _current_film_id, actor_ids
-	):
+	)
+	if not is_inside_tree() or _leaving:
+		return
+	if not saved:
 		push_error("Не удалось сохранить подбор фильма")
 		_finishing = false
 		_set_plate_text(Loc.t("game_save_error"), true)
@@ -461,10 +472,15 @@ func _finish_round() -> void:
 		card.set_interactive(false)
 	_set_plate_text(Loc.t("game_film_ready", [_round_number]))
 
-	if not GameState.mark_film_done(_round_number):
+	var marked: bool = await GameState.mark_film_done(_round_number)
+	if not is_inside_tree() or _leaving:
+		return
+	if not marked:
 		push_error("Не удалось отметить готовность фильма")
 
 	await get_tree().create_timer(0.9).timeout
+	if not is_inside_tree() or _leaving:
+		return
 
 	if _round_number >= _film_count:
 		_open_waiting()

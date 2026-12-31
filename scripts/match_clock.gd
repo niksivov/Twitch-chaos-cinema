@@ -20,7 +20,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if GameState.game_code.is_empty():
+	if GameState.is_remote() or GameState.game_code.is_empty():
 		return
 	_clock_elapsed += delta
 	if _clock_elapsed < TICK_INTERVAL:
@@ -30,6 +30,10 @@ func _process(delta: float) -> void:
 
 
 func begin_draft() -> bool:
+	if GameState.is_remote():
+		if not _can_draft():
+			return false
+		return await GameState.send_remote_command("begin_draft", {})
 	if not _can_draft():
 		return false
 	var data := GameState.get_session(GameState.game_code)
@@ -49,7 +53,7 @@ func begin_draft() -> bool:
 	states[GameState.participant_id] = {
 		"deck": [],
 		"choices": _make_choices([], GameState.participant_id),
-		"deadline": Time.get_unix_time_from_system() + DRAFT_SECONDS,
+		"deadline": GameState.now() + DRAFT_SECONDS,
 		"done": false,
 	}
 	data["draft_state"] = states
@@ -57,6 +61,12 @@ func begin_draft() -> bool:
 
 
 func pick_draft_actor(actor_id: String) -> bool:
+	if GameState.is_remote():
+		if not _can_draft() or actor_id.is_empty():
+			return false
+		return await GameState.send_remote_command(
+			"pick_draft_actor", {"actor_id": actor_id}
+		)
 	if not _can_draft() or actor_id.is_empty():
 		return false
 	var data := GameState.get_session(GameState.game_code)
@@ -69,7 +79,7 @@ func pick_draft_actor(actor_id: String) -> bool:
 		return false
 
 	var deadline := float(state.get("deadline", 0.0))
-	if deadline > 0.0 and Time.get_unix_time_from_system() > deadline:
+	if deadline > 0.0 and GameState.now() > deadline:
 		return false
 
 	var choices := _string_array(state.get("choices", []))
@@ -108,7 +118,7 @@ func get_draft_time_left() -> float:
 	var deadline := float(state.get("deadline", 0.0))
 	if deadline <= 0.0:
 		return 0.0
-	return maxf(deadline - Time.get_unix_time_from_system(), 0.0)
+	return maxf(deadline - GameState.now(), 0.0)
 
 
 func get_my_deck_ids() -> Array[String]:
@@ -145,6 +155,11 @@ func save_film_progress(
 		return false
 	if is_film_time_up():
 		return false
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"save_film_progress",
+			{"round": round_number, "slot_ids": slot_ids},
+		)
 
 	var clean: Array[String] = []
 	for slot_id in slot_ids:
@@ -197,7 +212,7 @@ func get_film_time_left() -> float:
 	var deadline := _film_deadline(data)
 	if deadline <= 0.0:
 		return 0.0
-	return maxf(deadline - Time.get_unix_time_from_system(), 0.0)
+	return maxf(deadline - GameState.now(), 0.0)
 
 
 func is_film_time_up() -> bool:
@@ -207,19 +222,23 @@ func is_film_time_up() -> bool:
 	var deadline := _film_deadline(data)
 	if deadline <= 0.0:
 		return false
-	return Time.get_unix_time_from_system() >= deadline
+	return GameState.now() >= deadline
 
 
 func pause_film_clock_for_rules() -> bool:
 	if GameState.game_code.is_empty():
 		return false
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"pause_film_clock_for_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty() or not _has_film_rounds(data):
 		return false
 	var current := _film_deadline(data)
 	if current <= 0.0:
 		return false
-	var target := Time.get_unix_time_from_system() + RULES_PAUSE + GAME_SECONDS
+	var target := GameState.now() + RULES_PAUSE + GAME_SECONDS
 	if target <= current:
 		return true
 	data["film_rules_pause"] = (
@@ -231,13 +250,17 @@ func pause_film_clock_for_rules() -> bool:
 func anchor_film_clock_after_rules() -> bool:
 	if GameState.game_code.is_empty():
 		return false
+	if GameState.is_remote():
+		return await GameState.send_remote_command(
+			"anchor_film_clock_after_rules", {}
+		)
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty() or not _has_film_rounds(data):
 		return false
 	var assigned_at := float(data.get("films_assigned_at", 0.0))
 	if assigned_at <= 0.0:
 		return false
-	var target := Time.get_unix_time_from_system() + GAME_SECONDS
+	var target := GameState.now() + GAME_SECONDS
 	data["film_rules_pause"] = maxf(
 		target - assigned_at - GAME_SECONDS, 0.0
 	)
@@ -258,6 +281,8 @@ func restart_match() -> bool:
 		return false
 	if GameState.participant_id.is_empty():
 		return false
+	if GameState.is_remote():
+		return await GameState.send_remote_command("restart_match", {})
 
 	var data := GameState.get_session(GameState.game_code)
 	if data.is_empty():
@@ -328,7 +353,7 @@ func _tick_drafts(data: Dictionary) -> bool:
 	var deck_size := GameState.get_round_deck_size(round_number)
 	var manual_picks := GameState.get_round_manual_picks(round_number)
 	var states := _draft_states(data)
-	var now := Time.get_unix_time_from_system()
+	var now := GameState.now()
 	var changed := false
 
 	for key in states.keys():
@@ -506,7 +531,7 @@ func _pick_into_state(
 
 	state["done"] = false
 	state["choices"] = _make_choices(deck, player_id)
-	state["deadline"] = Time.get_unix_time_from_system() + DRAFT_SECONDS
+	state["deadline"] = GameState.now() + DRAFT_SECONDS
 
 
 func _mark_drafted(

@@ -100,7 +100,8 @@ func _ready() -> void:
 		return
 	if not FilmSelectionState.has_selection():
 		if (
-			GameState.is_host
+			not GameState.is_remote()
+			and GameState.is_host
 			and GameState.are_all_players_drafted(GameState.game_code)
 		):
 			FilmSelectionState.create_selection()
@@ -123,21 +124,25 @@ func _ready() -> void:
 		and FilmSelectionState.get_phase() == FilmSelectionState.PHASE_CHOOSING
 		and not GameState.has_rules_shown("film_choice")
 	):
-		_show_rules()
+		await _show_rules()
 
 
 func _show_rules() -> void:
 	_rules_active = true
 	timer_label.visible = false
 	_set_subtitle_my_turn(false)
-	GameState.mark_rules_shown("film_choice")
-	FilmSelectionState.pause_turn_for_rules()
+	await GameState.mark_rules_shown("film_choice")
+	await FilmSelectionState.pause_turn_for_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	RulesOverlay.play("film_choice")
 	await RulesOverlay.finished
 	if not is_inside_tree() or _leaving:
 		return
 	_rules_active = false
-	FilmSelectionState.anchor_turn_after_rules()
+	await FilmSelectionState.anchor_turn_after_rules()
+	if not is_inside_tree() or _leaving:
+		return
 	_refresh()
 
 
@@ -172,7 +177,8 @@ func _refresh() -> void:
 	var choice := FilmSelectionState.get_selection()
 	if choice.is_empty() and not has_rounds:
 		if (
-			GameState.is_host
+			not GameState.is_remote()
+			and GameState.is_host
 			and GameState.are_all_players_drafted(GameState.game_code)
 		):
 			FilmSelectionState.create_selection()
@@ -196,7 +202,7 @@ func _refresh_choosing(choice: Dictionary) -> void:
 
 	var remaining := _string_array(choice.get("remaining", []))
 	var current_id := _current_player_id(choice)
-	var now := Time.get_unix_time_from_system()
+	var now := GameState.now()
 	var can_click := (
 		current_id == GameState.participant_id
 		and _turn_deadline > 0.0
@@ -218,6 +224,7 @@ func _refresh_finished(choice: Dictionary, has_rounds: bool) -> void:
 	if (
 		phase == FilmSelectionState.PHASE_FINISHED
 		and not has_rounds
+		and not GameState.is_remote()
 		and GameState.is_host
 	):
 		GameState.create_film_rounds_from_choice()
@@ -964,7 +971,7 @@ func _update_timer() -> void:
 		timer_label.visible = false
 		return
 	var time_left := maxf(
-		_turn_deadline - Time.get_unix_time_from_system(), 0.0
+		_turn_deadline - GameState.now(), 0.0
 	)
 	var seconds := ceili(time_left)
 	timer_label.visible = true
@@ -988,8 +995,10 @@ func _on_dislike_pressed(film_id: String) -> void:
 		_refresh()
 		return
 	_click_lock = true
-	var excluded := FilmSelectionState.exclude_film(film_id)
+	var excluded: bool = await FilmSelectionState.exclude_film(film_id)
 	_click_lock = false
+	if not is_inside_tree() or _leaving:
+		return
 	if excluded:
 		_refresh()
 

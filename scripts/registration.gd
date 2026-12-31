@@ -3,11 +3,19 @@ extends Control
 const Loc = preload("res://scripts/localization.gd")
 
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
+const DRAFT_SCENE := "res://scenes/draft.tscn"
+const WAITING_SCENE := "res://scenes/waiting.tscn"
+const FILM_CHOICE_SCENE := "res://scenes/film_choice.tscn"
+const GAME_SCENE := "res://scenes/game.tscn"
+const VOTING_SCENE := "res://scenes/voting.tscn"
+const RESULTS_SCENE := "res://scenes/results.tscn"
 
 var _create_error_key := ""
 var _create_error_args: Array = []
 var _join_error_key := ""
 var _join_error_args: Array = []
+var _busy := false
+var _resuming := false
 
 @onready var create_title: Label = (
 	$CardsCenter/Cards/CreateCard/Margin/Content/CreateTitle
@@ -72,6 +80,71 @@ func _ready() -> void:
 	code_edit.text_submitted.connect(_on_code_submitted)
 
 	_apply_language()
+	var pending_error := GameState.take_last_error()
+	if not pending_error.is_empty():
+		_show_remote_error(false, pending_error)
+	await _try_resume()
+
+
+func _try_resume() -> void:
+	if not GameState.is_remote() or not GameState.has_saved_remote_session():
+		return
+	_resuming = true
+	_relayout_buttons()
+	var ok: bool = await GameState.resume_saved_session()
+	if not is_inside_tree():
+		return
+	_resuming = false
+	_relayout_buttons()
+	if ok:
+		_route_after_resume()
+		return
+	var err := GameState.take_last_error()
+	if not err.is_empty():
+		_show_remote_error(false, err)
+
+
+func _route_after_resume() -> void:
+	if not GameState.is_game_started(GameState.game_code):
+		_open_lobby()
+		return
+	if VotingState.has_voting():
+		if VotingState.get_voting_phase() == VotingState.VOTING_PHASE_FINISHED:
+			SceneTransition.change_scene(RESULTS_SCENE)
+		else:
+			SceneTransition.change_scene(VOTING_SCENE)
+		return
+	if GameState.role == GameState.ROLE_GUEST:
+		SceneTransition.change_scene(WAITING_SCENE)
+		return
+	if not GameState.is_player_drafted(GameState.game_code, GameState.participant_id):
+		SceneTransition.change_scene(DRAFT_SCENE)
+		return
+	var current_round := GameState.get_current_round(GameState.game_code)
+	if current_round == 2 and not GameState.has_film_rounds(GameState.game_code):
+		if (
+			FilmSelectionState.has_selection()
+			and not FilmSelectionState.is_finished()
+		):
+			SceneTransition.change_scene(FILM_CHOICE_SCENE)
+		else:
+			SceneTransition.change_scene(WAITING_SCENE)
+		return
+	if not GameState.are_all_players_drafted(GameState.game_code):
+		SceneTransition.change_scene(WAITING_SCENE)
+		return
+	if GameState.has_film_rounds(GameState.game_code):
+		var required := GameState.get_round_film_count(current_round)
+		var films_done := GameState.get_my_films_done()
+		var film_ids := GameState.get_my_film_ids()
+		if (
+			films_done < required
+			and film_ids.size() >= required
+			and not film_ids[films_done].is_empty()
+		):
+			SceneTransition.change_scene(GAME_SCENE)
+			return
+	SceneTransition.change_scene(WAITING_SCENE)
 
 
 func _setup_language_select() -> void:
@@ -105,7 +178,9 @@ func _on_language_selected(index: int) -> void:
 
 
 func _on_name_changed(new_text: String) -> void:
-	create_button.disabled = new_text.strip_edges().is_empty()
+	create_button.disabled = (
+		_busy or _resuming or new_text.strip_edges().is_empty()
+	)
 	_clear_create_error()
 
 
@@ -114,14 +189,25 @@ func _on_name_submitted(_new_text: String) -> void:
 
 
 func _on_create_pressed() -> void:
+	if _busy or _resuming:
+		return
 	var player_name := name_edit.text.strip_edges()
 	if player_name.is_empty():
 		_show_create_error("reg_err_name_required")
 		return
 
-	var code := GameState.create_game(player_name, GameState.language)
+	_busy = true
+	_relayout_buttons()
+	var code: String = await GameState.create_game(player_name, GameState.language)
+	if not is_inside_tree():
+		return
+	_busy = false
+	_relayout_buttons()
 	if code.is_empty():
-		_show_create_error("reg_err_create_failed")
+		if GameState.is_remote():
+			_show_remote_error(true, GameState.take_last_error())
+		else:
+			_show_create_error("reg_err_create_failed")
 		return
 	_open_lobby()
 
@@ -147,16 +233,25 @@ func _on_code_submitted(_new_text: String) -> void:
 	_on_join_pressed(GameState.ROLE_PLAYER)
 
 
+func _relayout_buttons() -> void:
+	create_button.disabled = (
+		_busy or _resuming or name_edit.text.strip_edges().is_empty()
+	)
+	_update_join_buttons()
+
+
 func _update_join_buttons() -> void:
 	var can_join := (
 		not join_name_edit.text.strip_edges().is_empty()
 		and not code_edit.text.strip_edges().is_empty()
 	)
-	join_as_player_button.disabled = not can_join
-	join_as_guest_button.disabled = not can_join
+	join_as_player_button.disabled = not can_join or _busy or _resuming
+	join_as_guest_button.disabled = not can_join or _busy or _resuming
 
 
 func _on_join_pressed(participant_role: String) -> void:
+	if _busy or _resuming:
+		return
 	var participant_name := join_name_edit.text.strip_edges()
 	if participant_name.is_empty():
 		_show_join_error("reg_err_name_required")
@@ -167,7 +262,19 @@ func _on_join_pressed(participant_role: String) -> void:
 		_show_join_error("reg_err_code_required")
 		return
 
-	if not GameState.join_game(code, participant_name, participant_role):
+	_busy = true
+	_relayout_buttons()
+	var joined: bool = await GameState.join_game(
+		code, participant_name, participant_role
+	)
+	if not is_inside_tree():
+		return
+	_busy = false
+	_relayout_buttons()
+	if not joined:
+		if GameState.is_remote():
+			_show_remote_error(false, GameState.take_last_error())
+			return
 		if not GameState.game_exists(code):
 			_show_join_error("reg_err_game_not_found")
 		else:
@@ -209,6 +316,20 @@ func _on_join_pressed(participant_role: String) -> void:
 				_show_join_error("reg_err_join_failed")
 		return
 	_open_lobby()
+
+
+func _show_remote_error(is_create: bool, err: Dictionary) -> void:
+	var key := str(err.get("key", ""))
+	if key.is_empty():
+		key = "reg_err_create_failed" if is_create else "reg_err_join_failed"
+	var args_value = err.get("args", [])
+	var args: Array = []
+	if typeof(args_value) == TYPE_ARRAY:
+		args = (args_value as Array).duplicate()
+	if is_create:
+		_show_create_error(key, args)
+	else:
+		_show_join_error(key, args)
 
 
 func _show_create_error(key: String, args: Array = []) -> void:

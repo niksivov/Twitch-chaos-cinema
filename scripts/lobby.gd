@@ -232,7 +232,10 @@ func _on_start_pressed() -> void:
 	if not GameState.is_host or _leaving:
 		return
 	start_button.disabled = true
-	if not GameState.start_game(GameState.game_code):
+	var started: bool = await GameState.start_game(GameState.game_code)
+	if not started:
+		if _leaving or not is_inside_tree():
+			return
 		start_button.disabled = false
 		start_hint.text = Loc.t("lobby_start_failed")
 		return

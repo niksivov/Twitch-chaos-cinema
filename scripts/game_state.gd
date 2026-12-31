@@ -1,6 +1,7 @@
 extends Node
 
 const Loc = preload("res://scripts/localization.gd")
+const RemoteBackendScript = preload("res://scripts/remote_backend.gd")
 
 const SESSIONS_DIR := "user://sessions"
 const ACTORS_PATH := "res://actors.json"
@@ -127,12 +128,126 @@ var _films_status := -1
 var _films_by_id: Dictionary = {}
 var _active_film_ids: Array[String] = []
 
+# Remote (web) backend. Null in desktop builds, so every desktop code path
+# below behaves exactly as before.
+var _remote = null
+var _remote_snapshot: Dictionary = {}
+var _remote_my_votes: Dictionary = {}
+var _remote_rev: int = -1
+var _last_error: Dictionary = {}
+
+
+func _ready() -> void:
+	if not OS.has_feature("web"):
+		return
+	_remote = RemoteBackendScript.new()
+	_remote.name = "RemoteBackend"
+	add_child(_remote)
+	_remote.setup()
+	_remote.state_updated.connect(_on_remote_state_updated)
+	_remote.session_expired.connect(_on_remote_session_expired)
+
+
+func is_remote() -> bool:
+	return _remote != null
+
+
+func now() -> float:
+	if _remote != null:
+		return _remote.server_now()
+	return Time.get_unix_time_from_system()
+
+
+func get_my_vote(index: int) -> int:
+	if _remote == null:
+		return -1
+	return _remote.get_my_vote(index)
+
+
+func take_last_error() -> Dictionary:
+	var err := _last_error
+	_last_error = {}
+	return err
+
+
+func has_saved_remote_session() -> bool:
+	if _remote == null:
+		return false
+	return _remote.has_saved_session()
+
+
+func resume_saved_session() -> bool:
+	if _remote == null:
+		return false
+	var ok: bool = await _remote.resume_saved()
+	if not ok:
+		var err: Dictionary = _remote.take_last_error()
+		if (
+			not err.is_empty()
+			and str(err.get("key", "")) != "session_expired"
+		):
+			_last_error = err
+		return false
+	return true
+
+
+func send_remote_command(cmd: String, args: Dictionary = {}) -> bool:
+	if _remote == null:
+		return false
+	return await _remote.send_command(cmd, args)
+
+
+func _on_remote_state_updated() -> void:
+	if _remote == null:
+		return
+	game_code = _remote.get_code()
+	participant_id = _remote.get_participant_id()
+	role = _remote.get_role()
+	is_host = role == ROLE_HOST
+	player_name = _remote.get_player_name()
+	var remote_language := Loc.normalize_language(_remote.get_language())
+	if remote_language != language:
+		set_language(remote_language)
+	_remote_snapshot = _remote.get_state_view()
+	_remote_my_votes = _remote.get_my_votes_view()
+	_remote_rev = _remote.get_rev()
+
+
+func _on_remote_session_expired(key: String) -> void:
+	_remote_snapshot = {}
+	_remote_my_votes = {}
+	_remote_rev = -1
+	game_code = ""
+	role = ""
+	is_host = false
+	player_name = ""
+	participant_id = ""
+	_hosted_code = ""
+	deck.clear()
+	film = {}
+	if not key.is_empty():
+		_last_error = {"key": key, "args": []}
+	if key == "session_expired" and is_inside_tree():
+		var current := get_tree().current_scene
+		var current_path := "" if current == null else current.scene_file_path
+		if current_path != "res://scenes/registration.tscn":
+			SceneTransition.change_scene("res://scenes/registration.tscn")
+
 
 func create_game(owner_name: String, game_language: String = LANGUAGE_RU) -> String:
 	var normalized_name := owner_name.strip_edges()
 	if normalized_name.is_empty():
 		return ""
 	var normalized_language := Loc.normalize_language(game_language)
+
+	if _remote != null:
+		var created: bool = await _remote.create_game(
+			normalized_name, normalized_language
+		)
+		if not created:
+			_last_error = _remote.take_last_error()
+			return ""
+		return game_code
 
 	if not _hosted_code.is_empty():
 		end_game(_hosted_code)
@@ -181,6 +296,14 @@ func join_game(
 		return false
 	if participant_role != ROLE_PLAYER and participant_role != ROLE_GUEST:
 		return false
+	if _remote != null:
+		var joined: bool = await _remote.join_game(
+			normalized, normalized_name, participant_role
+		)
+		if not joined:
+			_last_error = _remote.take_last_error()
+			return false
+		return true
 	if not game_exists(normalized):
 		return false
 	if participant_role == ROLE_PLAYER:
@@ -232,6 +355,10 @@ func get_session_view(code: String) -> Dictionary:
 	var normalized := _normalize_code(code)
 	if not _is_valid_code(normalized):
 		return {}
+	if _remote != null:
+		if _remote_snapshot.is_empty() or normalized != game_code:
+			return {}
+		return _remote_snapshot
 	var path := _session_file_path(normalized)
 	var rev := _read_session_rev(normalized)
 	if rev.is_empty():
@@ -568,6 +695,8 @@ func is_guests_full(code: String) -> bool:
 
 
 func start_game(code: String) -> bool:
+	if _remote != null:
+		return await _remote.send_command("start_game", {})
 	if not is_host:
 		return false
 	var normalized := _normalize_code(code)
@@ -600,7 +729,7 @@ func start_game(code: String) -> bool:
 		data["participants"] = participants
 
 	data["started"] = true
-	data["started_at"] = Time.get_unix_time_from_system()
+	data["started_at"] = now()
 	data.erase("current_round")
 	data.erase("round_history")
 	for key in ROUND_RUNTIME_KEYS:
@@ -628,6 +757,10 @@ func _demote_last_player(participants: Array) -> bool:
 
 
 func mark_drafted() -> bool:
+	if _remote != null:
+		# The server marks a player as drafted automatically once the deck
+		# reaches its target size.
+		return role != ROLE_GUEST and not participant_id.is_empty()
 	if role == ROLE_GUEST or participant_id.is_empty():
 		return false
 
@@ -693,6 +826,10 @@ func has_rules_shown(stage: String) -> bool:
 func mark_rules_shown(stage: String) -> bool:
 	if participant_id.is_empty() or stage.is_empty():
 		return false
+	if _remote != null:
+		return await _remote.send_command(
+			"mark_rules_shown", {"stage": stage}
+		)
 	var data := get_session(game_code)
 	if data.is_empty():
 		return false
@@ -718,6 +855,8 @@ func _rules_shown(data: Dictionary) -> Dictionary:
 
 
 func create_film_rounds() -> bool:
+	if _remote != null:
+		return false
 	var data := get_session(game_code)
 	if data.is_empty():
 		return false
@@ -748,11 +887,13 @@ func create_film_rounds() -> bool:
 		)
 	else:
 		data["film_rounds"] = _build_film_rounds(players, film_ids)
-	data["films_assigned_at"] = Time.get_unix_time_from_system()
+	data["films_assigned_at"] = now()
 	return _write_session(game_code, data)
 
 
 func create_film_rounds_from_choice() -> bool:
+	if _remote != null:
+		return false
 	var data := get_session(game_code)
 	if data.is_empty():
 		return false
@@ -815,7 +956,7 @@ func create_film_rounds_from_choice() -> bool:
 		rounds.append({"pairs": pairs_data})
 
 	data["film_rounds"] = rounds
-	data["films_assigned_at"] = Time.get_unix_time_from_system()
+	data["films_assigned_at"] = now()
 	data.erase("film_rules_pause")
 	return _write_session(game_code, data)
 
@@ -825,6 +966,8 @@ func load_active_film_ids() -> Array[String]:
 
 
 func start_next_round() -> bool:
+	if _remote != null:
+		return false
 	if not is_host or game_code.is_empty():
 		return false
 	var data := get_session(game_code)
@@ -856,7 +999,7 @@ func start_next_round() -> bool:
 	if typeof(participants_value) == TYPE_ARRAY:
 		var archive_participants: Array = participants_value
 		archive["participants"] = archive_participants.duplicate(true)
-	archive["finished_at"] = Time.get_unix_time_from_system()
+	archive["finished_at"] = now()
 
 	var history_value = data.get("round_history", {})
 	var history: Dictionary = {}
@@ -968,6 +1111,12 @@ func get_my_films_done() -> int:
 
 
 func mark_film_done(round_number: int) -> bool:
+	if _remote != null:
+		if game_code.is_empty() or participant_id.is_empty():
+			return false
+		return await _remote.send_command(
+			"mark_film_done", {"round": round_number}
+		)
 	if role == ROLE_GUEST or participant_id.is_empty():
 		return false
 	var data := get_session(game_code)
@@ -1014,6 +1163,19 @@ func all_players_finished_films(code: String) -> bool:
 func save_film_lineup(
 	round_number: int, film_id: String, actor_ids: Array[String]
 ) -> bool:
+	if _remote != null:
+		if role == ROLE_GUEST or participant_id.is_empty():
+			return false
+		if game_code.is_empty() or film_id.is_empty() or actor_ids.size() != 3:
+			return false
+		return await _remote.send_command(
+			"save_film_lineup",
+			{
+				"round": round_number,
+				"film_id": film_id,
+				"actor_ids": actor_ids,
+			},
+		)
 	if role == ROLE_GUEST or participant_id.is_empty():
 		return false
 	if game_code.is_empty() or film_id.is_empty():
@@ -1045,6 +1207,9 @@ func get_film_lineup(
 	code: String, round_number: int, player_id: String
 ) -> Array[String]:
 	var result: Array[String] = []
+	if _remote != null:
+		# Server snapshots do not expose lineups; web UI reads voting entries.
+		return result
 	var normalized := _normalize_code(code)
 	if player_id.is_empty():
 		return result
@@ -1079,6 +1244,8 @@ func game_exists(code: String) -> bool:
 	var normalized := _normalize_code(code)
 	if not _is_valid_code(normalized):
 		return false
+	if _remote != null:
+		return not _remote_snapshot.is_empty() and normalized == game_code
 	return FileAccess.file_exists(_session_file_path(normalized))
 
 
@@ -1098,6 +1265,21 @@ func end_game(code: String) -> void:
 
 
 func reset_all() -> void:
+	if _remote != null:
+		_remote.leave()
+		_remote_snapshot = {}
+		_remote_my_votes = {}
+		_remote_rev = -1
+		_last_error = {}
+		game_code = ""
+		role = ""
+		is_host = false
+		player_name = ""
+		participant_id = ""
+		_hosted_code = ""
+		deck.clear()
+		film = {}
+		return
 	if not game_code.is_empty():
 		end_game(game_code)
 	if not _hosted_code.is_empty():
