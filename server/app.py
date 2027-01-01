@@ -14,17 +14,24 @@ import asyncio
 import copy
 import json
 import logging
+import mimetypes
 import os
 import random
+import stat
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
 
+import anyio
+import anyio.to_thread
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers
+from starlette.responses import FileResponse, Response
+from starlette.staticfiles import NotModifiedResponse
 
 from .catalog import PROJECT_ROOT, Catalog
 from .game import (
@@ -51,6 +58,71 @@ JOIN_ATTEMPT_BURST = 30
 JOIN_ATTEMPT_WINDOW = 10.0
 
 WEB_DIR = Path(os.environ.get("MY_MOVIE_WEB_DIR", str(PROJECT_ROOT / "web_build")))
+
+GZIP_STATIC_EXTENSIONS = (".html", ".js", ".wasm", ".json", ".css", ".svg")
+
+
+def _accepts_gzip(scope: dict) -> bool:
+    header = Headers(scope=scope).get("accept-encoding", "")
+    for item in header.split(","):
+        parts = item.strip().split(";")
+        coding = parts[0].strip().lower()
+        if coding not in ("gzip", "*"):
+            continue
+        quality = 1.0
+        for param in parts[1:]:
+            param = param.strip()
+            if param.startswith("q="):
+                try:
+                    quality = float(param[2:])
+                except ValueError:
+                    quality = 0.0
+        if quality > 0.0:
+            return True
+    return False
+
+
+class PrecompressedStaticFiles(StaticFiles):
+    """Serve precompressed ``*.gz`` twins with Cache-Control/ETag support.
+
+    Godot's web export is mostly ``index.wasm`` + ``index.pck``. The wasm
+    binary compresses ~4x with gzip, while serving it uncompressed is slow on
+    Render's free tier. The build step writes deterministic ``*.gz`` files
+    next to the originals; this class negotiates them via Accept-Encoding and
+    adds ``Cache-Control: no-cache`` so browsers revalidate with ETag (304)
+    instead of re-downloading ~110 MB on every visit.
+    """
+
+    async def get_response(self, path: str, scope: dict) -> Response:
+        if scope.get("method") not in ("GET", "HEAD"):
+            return await super().get_response(path, scope)
+        candidate = "index.html" if path in ("", ".") else path
+        if candidate.endswith(GZIP_STATIC_EXTENSIONS) and _accepts_gzip(scope):
+            gz_path = candidate + ".gz"
+            full_path, stat_result = await anyio.to_thread.run_sync(self.lookup_path, gz_path)
+            if stat_result is not None and stat.S_ISREG(stat_result.st_mode):
+                media_type = mimetypes.guess_type(candidate)[0]
+                response = FileResponse(
+                    full_path,
+                    media_type=media_type,
+                    stat_result=stat_result,
+                )
+                response.headers["Content-Encoding"] = "gzip"
+                response.headers["Vary"] = "Accept-Encoding"
+                response.headers["Cache-Control"] = "no-cache"
+                request_headers = Headers(scope=scope)
+                if self.is_not_modified(response.headers, request_headers):
+                    return NotModifiedResponse(response.headers)
+                return response
+        return await super().get_response(path, scope)
+
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if "cache-control" not in response.headers:
+            response.headers["Cache-Control"] = "no-cache"
+        if str(full_path).endswith(GZIP_STATIC_EXTENSIONS) and "vary" not in response.headers:
+            response.headers["Vary"] = "Accept-Encoding"
+        return response
 
 
 class Connection:
@@ -464,7 +536,7 @@ async def websocket_endpoint(websocket: WebSocket):
 
 
 if WEB_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="web")
+    app.mount("/", PrecompressedStaticFiles(directory=str(WEB_DIR), html=True), name="web")
 else:
 
     @app.get("/")

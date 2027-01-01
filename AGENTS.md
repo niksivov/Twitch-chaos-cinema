@@ -12,6 +12,12 @@
    & "C:\Users\Никита\Godot_v4.7.1-stable_win64.exe\Godot_v4.7.1-stable_win64_console.exe" --headless --path "C:\Users\Никита\My Movie" --export-release "Web" "web_build\index.html"
    ```
    Перед экспортом можно очистить `web_build/` от старых файлов. Новые ресурсы упаковываются внутрь `web_build/index.pck`.
+   В `export_presets.cfg` из `exclude_filter` исключаются неиспользуемые в игре фото актёров и постеры (`in_game != true`), чтобы не раздувать pck.
+   Сразу после экспорта обязательно сжать статику для gzip-отдачи:
+   ```powershell
+   python tools/precompress_web.py
+   ```
+   Скрипт создаёт `web_build/*.gz` для `index.wasm`, `index.js`, `index.html` и worklet-скриптов; сервер отдаёт их с `Content-Encoding: gzip`. Эти `.gz`-файлы тоже коммитятся в `web_build/`.
 3. **Проверить**, что игра запускается с новым ресурсом через локальный сервер (`http://127.0.0.1:8000/`) и что серверные тесты проходят.
 4. **Закоммитить и запушить в `origin/main`:**
    - обновлённый `web_build/` (включая `index.pck`);
