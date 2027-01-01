@@ -30,7 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import Headers
-from starlette.responses import FileResponse, Response
+from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.staticfiles import NotModifiedResponse
 
 from .catalog import PROJECT_ROOT, Catalog
@@ -82,6 +82,26 @@ def _accepts_gzip(scope: dict) -> bool:
     return False
 
 
+def _room_code_from_path(raw_path: str) -> Optional[tuple[str, bool]]:
+    """Parse ``/CODE`` (or ``/code/``) room links.
+
+    Returns ``(normalized_code, needs_redirect)`` for valid room paths and
+    ``None`` for everything else, including invalid room-like paths.
+    """
+    if not raw_path.startswith("/"):
+        return None
+    body = raw_path[1:]
+    trailing_slash = body.endswith("/")
+    if trailing_slash:
+        body = body[:-1]
+    if not body or "/" in body:
+        return None
+    code = normalize_code(body)
+    if not is_valid_code(code):
+        return None
+    return code, trailing_slash or body != code
+
+
 class PrecompressedStaticFiles(StaticFiles):
     """Serve precompressed ``*.gz`` twins with Cache-Control/ETag support.
 
@@ -91,12 +111,12 @@ class PrecompressedStaticFiles(StaticFiles):
     next to the originals; this class negotiates them via Accept-Encoding and
     adds ``Cache-Control: no-cache`` so browsers revalidate with ETag (304)
     instead of re-downloading ~110 MB on every visit.
+
+    Single-segment room URLs (``/ABCD``) also serve the Godot web client so
+    every game has its own shareable address without a separate SPA server.
     """
 
-    async def get_response(self, path: str, scope: dict) -> Response:
-        if scope.get("method") not in ("GET", "HEAD"):
-            return await super().get_response(path, scope)
-        candidate = "index.html" if path in ("", ".") else path
+    async def _get_file(self, path: str, candidate: str, scope: dict) -> Response:
         if candidate.endswith(GZIP_STATIC_EXTENSIONS) and _accepts_gzip(scope):
             gz_path = candidate + ".gz"
             full_path, stat_result = await anyio.to_thread.run_sync(self.lookup_path, gz_path)
@@ -115,6 +135,23 @@ class PrecompressedStaticFiles(StaticFiles):
                     return NotModifiedResponse(response.headers)
                 return response
         return await super().get_response(path, scope)
+
+    async def get_response(self, path: str, scope: dict) -> Response:
+        if scope.get("method") not in ("GET", "HEAD"):
+            return await super().get_response(path, scope)
+        raw_path = str(scope.get("path", ""))
+        room = _room_code_from_path(raw_path)
+        if room is not None:
+            code, needs_redirect = room
+            if needs_redirect:
+                query = scope.get("query_string", b"")
+                target = "/" + code
+                if query:
+                    target += "?" + query.decode("latin-1")
+                return RedirectResponse(target, status_code=308)
+            return await self._get_file("index.html", "index.html", scope)
+        candidate = "index.html" if path in ("", ".") else path
+        return await self._get_file(path, candidate, scope)
 
     def file_response(self, full_path, stat_result, scope, status_code: int = 200) -> Response:
         response = super().file_response(full_path, stat_result, scope, status_code)

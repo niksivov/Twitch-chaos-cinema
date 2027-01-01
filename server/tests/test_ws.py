@@ -328,6 +328,59 @@ class ProtocolTest(WSTestBase):
         ack = await bob.cmd("still_here", "mark_rules_shown", {"stage": "lobby"})
         self.assertTrue(ack["ok"])
 
+    async def test_parallel_rooms_are_independent(self) -> None:
+        a_host = await self.connect()
+        await a_host.create("Alice")
+        a_player = await self.connect()
+        await a_player.join(a_host.code, "Bob", ROLE_PLAYER)
+
+        b_host = await self.connect()
+        await b_host.create("Carol")
+        b_player = await self.connect()
+        await b_player.join(b_host.code, "Dave", ROLE_PLAYER)
+
+        self.assertNotEqual(a_host.code, b_host.code)
+        self.assertEqual(set(self.server.rooms), {a_host.code, b_host.code})
+        await a_host.sync()
+        await b_host.sync()
+        self.assertEqual(len(a_host.state["participants"]), 2)
+        self.assertEqual(len(b_host.state["participants"]), 2)
+        self.assertEqual(
+            {p["name"] for p in a_host.state["participants"]}, {"Alice", "Bob"}
+        )
+        self.assertEqual(
+            {p["name"] for p in b_host.state["participants"]}, {"Carol", "Dave"}
+        )
+
+        # Starting and updating one room must not affect the other room.
+        await a_host.ok("start_a", "start_game")
+        await a_host.sync()
+        await a_player.sync()
+        await b_host.sync()
+        self.assertTrue(a_host.state["started"])
+        self.assertFalse(b_host.state["started"])
+        self.assertNotIn("started_at", b_host.state)
+
+        await b_host.ok("start_b", "start_game")
+        await a_host.ok("rules_a", "mark_rules_shown", {"stage": "lobby"})
+        await a_host.sync()
+        await b_host.sync()
+        self.assertTrue(b_host.state["started"])
+        self.assertTrue(a_host.state["rules_shown"][a_host.pid]["lobby"])
+        self.assertNotIn(b_host.pid, b_host.state.get("rules_shown", {}))
+
+        # A token from room A cannot resume in room B.
+        a_token = a_player.token
+        await a_player.close()
+        unrelated = await self.connect()
+        await unrelated.send(
+            {"type": "resume", "code": b_host.code, "token": a_token}
+        )
+        self.assertEqual((await unrelated.expect_error())["key"], "session_expired")
+        resumed = await self.connect()
+        joined = await resumed.resume(a_host.code, a_token)
+        self.assertEqual(joined["participant_id"], a_player.pid)
+
     async def test_full_round_one_flow_over_ws(self) -> None:
         host = await self.connect()
         await host.create("Alice")
@@ -594,6 +647,64 @@ class ProtocolTest(WSTestBase):
             pair["film"] for rnd in state["film_rounds"] for pair in rnd["pairs"]
         }
         self.assertEqual(assigned, set(state["film_choice"]["remaining"]))
+
+
+class StaticRoutesTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        import httpx
+
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app_module.app),
+            base_url="http://testserver",
+        )
+
+    async def asyncTearDown(self) -> None:
+        await self.client.aclose()
+
+    async def test_room_url_serves_godot_client(self) -> None:
+        self.assertTrue(app_module.WEB_DIR.is_dir(), "web_build must exist for this test")
+        index_path = app_module.WEB_DIR / "index.html"
+        expected = index_path.read_text(encoding="utf-8")
+        client = self.client
+
+        response = await client.get("/ABCD")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response.headers.get("content-type", ""))
+        self.assertEqual(response.headers.get("cache-control"), "no-cache")
+        self.assertEqual(response.text, expected)
+
+        response = await client.get("/ABCD", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(response.status_code, 200)
+        if (app_module.WEB_DIR / "index.html.gz").is_file():
+            self.assertEqual(response.headers.get("content-encoding"), "gzip")
+            self.assertIn("Accept-Encoding", response.headers.get("vary", ""))
+        self.assertEqual(response.text, expected)
+
+        response = await client.head("/ABCD")
+        self.assertEqual(response.status_code, 200)
+
+        response = await client.get("/ABCD/", follow_redirects=False)
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(response.headers.get("location"), "/ABCD")
+
+        response = await client.get("/abcd?x=1", follow_redirects=False)
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(response.headers.get("location"), "/ABCD?x=1")
+
+        response = await client.get("/ABCD/?x=1", follow_redirects=False)
+        self.assertEqual(response.status_code, 308)
+        self.assertEqual(response.headers.get("location"), "/ABCD?x=1")
+
+        # Valid-shaped links open the client even when the room is not in
+        # memory; the client prefills the code and lets the player try.
+        self.assertEqual((await client.get("/ZZZZ")).status_code, 200)
+        for bad_path in ("/ABC", "/ABCDE", "/ABCD/extra"):
+            self.assertEqual((await client.get(bad_path)).status_code, 404, bad_path)
+
+    async def test_room_url_query_alias_serves_root(self) -> None:
+        response = await self.client.get("/?room=ABCD")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("GODOT_CONFIG", response.text)
 
 
 class CleanupTest(unittest.TestCase):
