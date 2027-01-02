@@ -317,19 +317,27 @@ class GameServer:
         conn.code = room.code
         conn.participant_id = participant_id
         self.room_connections.setdefault(room.code, set()).add(conn)
+        room.set_participant_online(participant_id, True)
 
     def detach(self, conn: Connection) -> None:
         code = conn.code
+        participant_id = conn.participant_id
         if code is not None:
             conns = self.room_connections.get(code)
             if conns is not None:
                 conns.discard(conn)
-                if not conns:
-                    # Start the empty-room TTL from the moment the last
-                    # player disconnects, even if the room was created or
-                    # had its last state change a long time ago.
-                    room = self.rooms.get(code)
-                    if room is not None:
+                room = self.rooms.get(code)
+                if room is not None:
+                    if participant_id:
+                        still_online = any(
+                            other.participant_id == participant_id for other in conns
+                        )
+                        if not still_online:
+                            room.set_participant_online(participant_id, False)
+                    if not conns:
+                        # Start the empty-room TTL from the moment the last
+                        # player disconnects, even if the room was created or
+                        # had its last state change a long time ago.
                         room.last_activity = self.clock()
         conn.code = None
         conn.participant_id = None

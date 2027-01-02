@@ -19,6 +19,7 @@ from server.game import (  # noqa: E402
     MAX_PLAYERS,
     RESULTS_SECONDS,
     ROUND_TRANSITION_DELAY,
+    RULES_PAUSE,
     ROLE_GUEST,
     ROLE_HOST,
     ROLE_PLAYER,
@@ -101,6 +102,17 @@ class RoomHarness:
     def start(self) -> None:
         self.ok(self.host, "start_game")
         assert self.room.data["started"] is True
+        states = self.room.data.get("draft_state", {})
+        for pid in self.players:
+            if self.room.role_of(pid) not in (ROLE_HOST, ROLE_PLAYER):
+                continue
+            assert pid in states, "start_game must create draft state for every player"
+            assert states[pid]["choices"], "server-owned draft must have choices"
+        assert len(states) == sum(
+            1
+            for pid in self.players
+            if self.room.role_of(pid) in (ROLE_HOST, ROLE_PLAYER)
+        )
 
     def play_draft(self) -> None:
         for pid in self.players:
@@ -304,6 +316,8 @@ class FullMatchTest(unittest.TestCase):
         self.assertEqual(h.room.players_count(), 2)
         self.assertEqual(h.room._participant(last)["avatar"], "")
         self.assertEqual(h.room._participant(last)["deck"] if "deck" in h.room._participant(last) else None, None)
+        self.assertNotIn(last, h.room.data["draft_state"])
+        self.assertEqual(set(h.room.data["draft_state"]), {h.host, h.players[1]})
 
     def test_restart_match(self):
         h = RoomHarness()
@@ -321,6 +335,7 @@ class FullMatchTest(unittest.TestCase):
         self.assertFalse(h.cmd(h.guest, "restart_match")[0])
         h.ok(h.host, "start_game")
         self.assertTrue(h.room.data["started"])
+        self.assertEqual(set(h.room.data["draft_state"]), set(h.players))
 
 
 class PermissionsTest(unittest.TestCase):
@@ -417,39 +432,123 @@ class PermissionsTest(unittest.TestCase):
 
 
 class TimingTest(unittest.TestCase):
-    def test_draft_timeout_auto_picks(self):
+    def test_start_creates_draft_for_all_and_timeout_autocompletes_absent_players(self):
         h = RoomHarness()
         h.create("Host")
         p1 = h.join("P1", ROLE_PLAYER)
         h.start()
-        h.ok(h.host, "begin_draft")
-        h.ok(p1, "begin_draft")
-        # before deadline: tick does nothing
-        h.clock.advance(DRAFT_SECONDS - 1.0)
+        # No client command is needed: the server already owns both states.
+        for pid in (h.host, p1):
+            state = h.room.data["draft_state"][pid]
+            self.assertEqual(len(state["choices"]), 3)
+            self.assertFalse(state["done"])
+            self.assertFalse(state["acted"])
+            self.assertAlmostEqual(state["deadline"], h.now + RULES_PAUSE + DRAFT_SECONDS)
+        # before the deadline: tick does nothing
+        h.clock.advance(RULES_PAUSE + DRAFT_SECONDS - 1.0)
         h.tick()
         for pid in (h.host, p1):
             self.assertEqual(h.room.data["draft_state"][pid]["deck"], [])
-        # after deadline: one random pick per tick-step for each pending player
-        h.clock.advance(1.5)
+        # Variant A: at the first timeout an absent player is completed in one go
+        h.clock.advance(1.1)
         h.tick()
         for pid in (h.host, p1):
             state = h.room.data["draft_state"][pid]
-            self.assertEqual(len(state["deck"]), 1)
-            self.assertEqual(len(state["choices"]), 3)
-            self.assertAlmostEqual(state["deadline"], h.now + DRAFT_SECONDS)
-        # picking after timeout deadline but before tick is rejected
+            self.assertTrue(state["done"])
+            self.assertEqual(state["deadline"], 0.0)
+            self.assertEqual(len(state["deck"]), 7)
+            self.assertEqual(len(set(state["deck"])), 7)
+            self.assertTrue(h.room._participant(pid)["drafted"])
+            self.assertEqual(h.room._participant(pid)["deck"], state["deck"])
+        # film rounds are assigned in the same server tick
+        self.assertEqual(len(h.room.data["film_rounds"]), 2)
+        self.assertAlmostEqual(
+            h.room.film_time_left(h.now), GAME_SECONDS + RULES_PAUSE
+        )
+
+    def test_active_draft_player_keeps_15s_per_step_while_absent_player_finishes(self):
+        h = RoomHarness()
+        h.create("Host")
+        p1 = h.join("P1", ROLE_PLAYER)
+        h.start()
+        host_state = h.room.data["draft_state"][h.host]
+        h.ok(h.host, "pick_draft_actor", actor_id=host_state["choices"][0])
+        self.assertEqual(len(host_state["deck"]), 1)
+        self.assertTrue(host_state["acted"])
+        self.assertAlmostEqual(host_state["deadline"], h.now + DRAFT_SECONDS)
+        # At the host's first timeout they made an action and stay online:
+        # only one random pick is added and the normal next deadline starts.
         h.clock.advance(DRAFT_SECONDS + 0.1)
-        self.assertFalse(h.cmd(h.host, "pick_draft_actor", actor_id=h.room.data["draft_state"][h.host]["choices"][0])[0])
-        # let the whole draft finish automatically
-        for _ in range(8):
+        h.tick()
+        host_state = h.room.data["draft_state"][h.host]
+        self.assertFalse(host_state["done"])
+        self.assertEqual(len(host_state["deck"]), 2)
+        self.assertEqual(len(host_state["choices"]), 3)
+        self.assertAlmostEqual(host_state["deadline"], h.now + DRAFT_SECONDS)
+        # p1 never acted, so at its initial deadline (with rules allowance)
+        # the server finishes the entire deck at once.
+        p1_state = h.room.data["draft_state"][p1]
+        self.assertFalse(p1_state["done"])
+        h.clock.advance(RULES_PAUSE)
+        h.tick()
+        p1_state = h.room.data["draft_state"][p1]
+        self.assertTrue(p1_state["done"])
+        self.assertEqual(len(p1_state["deck"]), 7)
+        self.assertEqual(len(h.room.data["draft_state"][h.host]["deck"]), 2)
+        # Picking after the deadline is rejected, while the draft still waits
+        # for the active player's own per-step timer.
+        h.clock.advance(DRAFT_SECONDS + 0.1)
+        self.assertFalse(
+            h.cmd(h.host, "pick_draft_actor", actor_id=host_state["choices"][0])[0]
+        )
+        h.tick()
+        host_state = h.room.data["draft_state"][h.host]
+        self.assertEqual(len(host_state["deck"]), 3)
+        self.assertAlmostEqual(host_state["deadline"], h.now + DRAFT_SECONDS)
+        # Finish the rest with one pick per 15s step.
+        for _ in range(4):
             h.clock.advance(DRAFT_SECONDS + 0.1)
             h.tick()
-        for pid in (h.host, p1):
-            self.assertTrue(h.room._participant(pid)["drafted"])
-            self.assertTrue(h.room.data["draft_state"][pid]["done"])
-        h.clock.advance(0.1)
-        h.tick()
+        self.assertTrue(h.room.data["draft_state"][h.host]["done"])
+        self.assertEqual(len(h.room.data["draft_state"][h.host]["deck"]), 7)
         self.assertEqual(len(h.room.data["film_rounds"]), 2)
+
+    def test_disconnected_draft_player_autocompletes_at_next_timeout(self):
+        h = RoomHarness()
+        h.create("Host")
+        p1 = h.join("P1", ROLE_PLAYER)
+        h.start()
+        host_state = h.room.data["draft_state"][h.host]
+        h.ok(h.host, "pick_draft_actor", actor_id=host_state["choices"][0])
+        self.assertEqual(len(host_state["deck"]), 1)
+        h.room.set_participant_online(h.host, False)
+        h.clock.advance(DRAFT_SECONDS + 0.1)
+        h.tick()
+        host_state = h.room.data["draft_state"][h.host]
+        self.assertTrue(host_state["done"])
+        self.assertEqual(len(host_state["deck"]), 7)
+        self.assertEqual(len(host_state["choices"]), 0)
+        # p1 is still inside the initial grace deadline.
+        self.assertFalse(h.room.data["draft_state"][p1]["done"])
+        h.clock.advance(RULES_PAUSE + 1.0)
+        h.tick()
+        self.assertTrue(h.room.data["draft_state"][p1]["done"])
+        self.assertEqual(len(h.room.data["film_rounds"]), 2)
+
+    def test_round_transition_starts_server_draft_for_all_players(self):
+        h = RoomHarness()
+        h.setup_four_players()
+        h.start()
+        h.finish_round_one_and_advance()
+        self.assertEqual(h.room.data["current_round"], 2)
+        states = h.room.data["draft_state"]
+        self.assertEqual(set(states), set(h.players))
+        for pid in h.players:
+            state = states[pid]
+            self.assertEqual(len(state["choices"]), 3)
+            self.assertFalse(state["done"])
+            self.assertFalse(state["acted"])
+            self.assertAlmostEqual(state["deadline"], h.now + RULES_PAUSE + DRAFT_SECONDS)
 
     def test_film_timeout_autofills_lineups(self):
         h = RoomHarness()
@@ -457,9 +556,8 @@ class TimingTest(unittest.TestCase):
         h.start()
         h.play_draft()
         self.assertTrue(h.room._has_film_rounds(h.room.data))
-        assigned_at = h.room.data["films_assigned_at"]
-        self.assertAlmostEqual(h.room.film_time_left(h.now), GAME_SECONDS)
-        h.clock.advance(GAME_SECONDS - 0.5)
+        self.assertAlmostEqual(h.room.film_time_left(h.now), GAME_SECONDS + RULES_PAUSE)
+        h.clock.advance(GAME_SECONDS + RULES_PAUSE - 0.5)
         h.tick()
         for pid in h.players:
             self.assertEqual(h.room._participant(pid)["films_done"], 0)
@@ -488,7 +586,10 @@ class TimingTest(unittest.TestCase):
         # voting is created in the same tick that auto-finishes the films
         self.assertEqual(h.room.data["voting"]["phase"], "voting")
         self.assertEqual(h.room.data["voting"]["created_at"], h.now)
-        self.assertAlmostEqual(h.room.data["voting"]["vote_deadline"], h.now + VOTE_SECONDS)
+        self.assertAlmostEqual(
+            h.room.data["voting"]["vote_deadline"],
+            h.now + RULES_PAUSE + VOTE_SECONDS,
+        )
 
     def test_vote_timeout_and_round_timing(self):
         h = RoomHarness()
@@ -499,11 +600,14 @@ class TimingTest(unittest.TestCase):
         voting = h.room.data["voting"]
         index = 0
         voters = h.room.get_voting_voter_ids(index)
+        self.assertAlmostEqual(
+            voting["vote_deadline"], h.now + RULES_PAUSE + VOTE_SECONDS
+        )
         # only one vote cast, then deadline passes
         h.ok(voters[0], "save_vote", index=index, choice=1)
         h.tick()
         self.assertEqual(h.room.data["voting"]["phase"], "voting")
-        h.clock.advance(VOTE_SECONDS + 0.1)
+        h.clock.advance(RULES_PAUSE + VOTE_SECONDS + 0.1)
         h.tick()
         voting = h.room.data["voting"]
         self.assertEqual(voting["phase"], "results")
@@ -520,36 +624,42 @@ class TimingTest(unittest.TestCase):
         voting = h.room.data["voting"]
         self.assertEqual(voting["index"], 1)
         self.assertEqual(voting["phase"], "voting")
+        # Subsequent items do not repeat the initial rules allowance.
+        self.assertAlmostEqual(voting["vote_deadline"], h.now + VOTE_SECONDS)
         self.assertGreaterEqual(voting["vote_deadline"], results_at + RESULTS_SECONDS + VOTE_SECONDS - 1.0)
 
-    def test_rules_pause_and_anchor(self):
+    def test_rules_commands_do_not_move_server_deadlines(self):
         h = RoomHarness()
         h.setup_four_players()
         h.start()
         h.play_draft()
         h.play_films()
-        # ---- film clock pause
+        # ---- film clock: fixed initial allowance and no client-side movement
         h2 = RoomHarness()
         h2.setup_four_players()
         h2.start()
         h2.play_draft()
-        # shrink the remaining time to simulate a late-opened rules screen
-        h2.room.data["films_assigned_at"] = h2.now - 50.0
-        self.assertAlmostEqual(h2.room.film_time_left(h2.now), 10.0)
+        film_deadline = h2.room._film_deadline(h2.room.data)
+        self.assertAlmostEqual(film_deadline, h2.now + GAME_SECONDS + RULES_PAUSE)
+        self.assertAlmostEqual(h2.room.film_time_left(h2.now), GAME_SECONDS + RULES_PAUSE)
         h2.ok(h2.host, "pause_film_clock_for_rules")
-        self.assertAlmostEqual(h2.room.film_time_left(h2.now), GAME_SECONDS + 5.0)
-        h2.clock.advance(5.0)
         h2.ok(h2.host, "anchor_film_clock_after_rules")
-        self.assertAlmostEqual(h2.room.film_time_left(h2.now), GAME_SECONDS)
-        self.assertAlmostEqual(h2.room._film_deadline(h2.room.data), h2.now + GAME_SECONDS)
-        # ---- vote pause
+        self.assertAlmostEqual(h2.room._film_deadline(h2.room.data), film_deadline)
+        h2.clock.advance(10.0)
+        h2.ok(h2.host, "pause_film_clock_for_rules")
+        h2.ok(h2.host, "anchor_film_clock_after_rules")
+        self.assertAlmostEqual(h2.room._film_deadline(h2.room.data), film_deadline)
+        self.assertAlmostEqual(
+            h2.room.film_time_left(h2.now), GAME_SECONDS + RULES_PAUSE - 10.0
+        )
+        # ---- vote clock
+        vote_deadline = h.room._vote_deadline(h.room.data["voting"])
+        self.assertAlmostEqual(vote_deadline, h.now + RULES_PAUSE + VOTE_SECONDS)
         h.clock.advance(10.0)
         h.ok(h.host, "pause_vote_for_rules")
-        self.assertAlmostEqual(h.room._vote_deadline(h.room.data["voting"]), h.now + 5.0 + VOTE_SECONDS)
-        h.clock.advance(5.0)
         h.ok(h.host, "anchor_vote_after_rules")
-        self.assertAlmostEqual(h.room._vote_deadline(h.room.data["voting"]), h.now + VOTE_SECONDS)
-        # ---- film choice pause (round 2)
+        self.assertAlmostEqual(h.room._vote_deadline(h.room.data["voting"]), vote_deadline)
+        # ---- film choice turn clock (round 2)
         h3 = RoomHarness()
         h3.setup_four_players()
         h3.start()
@@ -557,12 +667,53 @@ class TimingTest(unittest.TestCase):
         h3.play_draft()
         choice = h3.room.data["film_choice"]
         self.assertEqual(choice["phase"], "choosing")
+        choice_deadline = choice["turn_deadline"]
+        self.assertAlmostEqual(choice_deadline, h3.now + RULES_PAUSE + TURN_SECONDS)
         h3.clock.advance(10.0)
         h3.ok(h3.players[0], "pause_turn_for_rules")
-        self.assertAlmostEqual(h3.room.data["film_choice"]["turn_deadline"], h3.now + 5.0 + TURN_SECONDS)
-        h3.clock.advance(5.0)
         h3.ok(h3.players[0], "anchor_turn_after_rules")
-        self.assertAlmostEqual(h3.room.data["film_choice"]["turn_deadline"], h3.now + TURN_SECONDS)
+        self.assertAlmostEqual(h3.room.data["film_choice"]["turn_deadline"], choice_deadline)
+
+    def test_full_afk_match_advances_on_fixed_server_deadlines(self):
+        h = RoomHarness()
+        h.setup_four_players()
+        h.start()
+        start = h.now
+        step = 0.25
+        round_started = {1: start}
+        seen_choice = False
+        guard = 0
+        while guard < 3000:
+            voting = h.room.data.get("voting") or {}
+            if (
+                h.room._current_round() == 3
+                and str(voting.get("phase", "")) == "finished"
+            ):
+                break
+            h.clock.advance(step)
+            h.tick()
+            guard += 1
+            current = h.room._current_round()
+            if current not in round_started:
+                round_started[current] = h.now
+            choice = h.room.data.get("film_choice") or {}
+            if str(choice.get("phase", "")) == "choosing":
+                seen_choice = True
+        self.assertTrue(seen_choice, "round 2 film choice must run without clients")
+        self.assertEqual(h.room._current_round(), 3)
+        self.assertEqual(h.room.data["voting"]["phase"], "finished")
+        elapsed = h.now - start
+        # Fixed schedule: 535s for three rounds with no player input at all.
+        self.assertGreaterEqual(elapsed, 530.0)
+        self.assertLessEqual(elapsed, 540.0)
+        self.assertLessEqual(round_started[2] - round_started[1], 175.0)
+        self.assertLessEqual(round_started[3] - round_started[2], 240.0)
+        for pid in h.players:
+            self.assertTrue(h.room._participant(pid)["drafted"])
+            self.assertEqual(h.room._participant(pid)["films_done"], 1)
+        points = h.room.player_points_total()
+        for pid in h.players:
+            self.assertEqual(points[pid], 4500)
 
     def test_film_choice_timeout_auto_excludes(self):
         h = RoomHarness()
@@ -662,13 +813,12 @@ class CommandValidationTest(unittest.TestCase):
         h.setup_four_players()
         h.start()
         pid = h.host
-        # cannot pick before begin_draft
-        self.assertFalse(h.cmd(pid, "pick_draft_actor", actor_id="nm0000168")[0])
-        h.ok(pid, "begin_draft")
+        # The state already exists right after start_game; begin_draft is an
+        # idempotent no-op that must not reset the shared deadline.
         state = h.room.data["draft_state"][pid]
         self.assertEqual(len(state["choices"]), 3)
+        self.assertAlmostEqual(state["deadline"], h.now + RULES_PAUSE + DRAFT_SECONDS)
         self.assertFalse(h.cmd(pid, "pick_draft_actor", actor_id="not-a-choice")[0])
-        # begin_draft is idempotent (does not reset the timer)
         deadline = state["deadline"]
         h.clock.advance(2.0)
         h.ok(pid, "begin_draft")
@@ -679,6 +829,7 @@ class CommandValidationTest(unittest.TestCase):
         self.assertEqual(new_state["deck"], [actor_id])
         self.assertEqual(len(new_state["choices"]), 3)
         self.assertNotIn(actor_id, new_state["choices"])
+        self.assertTrue(new_state["acted"])
         self.assertAlmostEqual(new_state["deadline"], h.now + DRAFT_SECONDS)
 
     def test_round_three_random_picks_fill_deck(self):
@@ -688,6 +839,7 @@ class CommandValidationTest(unittest.TestCase):
         # jump straight to round 3 with a minimal valid history
         h.room.data["current_round"] = 3
         h.room.data["round_history"] = {"1": {"film_rounds": []}, "2": {"film_rounds": []}}
+        h.room.data.pop("draft_state", None)
         h.room._clear_sidecars()
         for pid in h.players:
             h.ok(pid, "begin_draft")

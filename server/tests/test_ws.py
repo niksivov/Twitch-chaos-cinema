@@ -21,11 +21,14 @@ from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
 import server.app as app_module  # noqa: E402
 from server.game import (  # noqa: E402
+    DRAFT_SECONDS,
     GAME_SECONDS,
     RESULTS_SECONDS,
     ROLE_GUEST,
     ROLE_PLAYER,
     ROUND_TRANSITION_DELAY,
+    RULES_PAUSE,
+    TURN_SECONDS,
     VOTE_SECONDS,
 )
 
@@ -381,6 +384,66 @@ class ProtocolTest(WSTestBase):
         joined = await resumed.resume(a_host.code, a_token)
         self.assertEqual(joined["participant_id"], a_player.pid)
 
+    async def test_room_timers_run_independently(self) -> None:
+        a_host = await self.connect()
+        await a_host.create("Alice")
+        a_player = await self.connect()
+        await a_player.join(a_host.code, "Bob", ROLE_PLAYER)
+        await a_host.ok("start_a", "start_game")
+
+        # Room B starts 10 seconds after room A.
+        self.clock.advance(10.0)
+        b_host = await self.connect()
+        await b_host.create("Carol")
+        b_player = await self.connect()
+        await b_player.join(b_host.code, "Dave", ROLE_PLAYER)
+        await b_host.ok("start_b", "start_game")
+
+        # A's initial deadline is T0+20, so it auto-completes while B is
+        # still mid-draft with ~10 seconds left.
+        self.clock.advance(RULES_PAUSE + DRAFT_SECONDS - 10.0 + 0.1)
+        a_state = await self.wait_state(
+            a_host,
+            lambda s: len(s.get("film_rounds", [])) == 2
+            and all(d.get("done") for d in s.get("draft_state", {}).values()),
+        )
+        a_film_deadline = (
+            float(a_state["films_assigned_at"]) + GAME_SECONDS + RULES_PAUSE
+        )
+        await b_host.sync()
+        b_draft = b_host.state["draft_state"]
+        self.assertEqual(set(b_draft), {b_host.pid, b_player.pid})
+        self.assertTrue(all(not d.get("done") for d in b_draft.values()))
+        self.assertNotIn("film_rounds", b_host.state)
+        self.assertAlmostEqual(
+            float(b_draft[b_host.pid]["deadline"]),
+            self.clock.now + 9.9,
+            delta=0.05,
+        )
+
+        # When room B's own deadline passes it advances too, without shifting
+        # room A's film clock.
+        self.clock.advance(10.0)
+        b_state = await self.wait_state(
+            b_host,
+            lambda s: len(s.get("film_rounds", [])) == 2
+            and all(d.get("done") for d in s.get("draft_state", {}).values()),
+        )
+        self.assertAlmostEqual(
+            float(b_state["films_assigned_at"]) + GAME_SECONDS + RULES_PAUSE,
+            self.clock.now + GAME_SECONDS + RULES_PAUSE,
+            delta=0.05,
+        )
+        await a_host.sync()
+        self.assertAlmostEqual(
+            float(a_host.state["films_assigned_at"]) + GAME_SECONDS + RULES_PAUSE,
+            a_film_deadline,
+            delta=0.05,
+        )
+        for participant in a_host.state["participants"]:
+            if participant["role"] in ("host", "player"):
+                self.assertEqual(participant["films_done"], 0)
+
     async def test_full_round_one_flow_over_ws(self) -> None:
         host = await self.connect()
         await host.create("Alice")
@@ -394,6 +457,17 @@ class ProtocolTest(WSTestBase):
         await guest.join(code, "Eve", ROLE_GUEST)
 
         await host.ok("start", "start_game")
+        await host.sync()
+        # start_game creates the shared draft clock for every player at once.
+        self.assertEqual(set(host.state["draft_state"]), {p.pid for p in players})
+        deadlines = {
+            pid: float(state["deadline"])
+            for pid, state in host.state["draft_state"].items()
+        }
+        for deadline in deadlines.values():
+            self.assertAlmostEqual(
+                deadline, self.clock.now + RULES_PAUSE + DRAFT_SECONDS, delta=0.05
+            )
         for index, player in enumerate(players):
             await player.ok(f"begin{index}", "begin_draft")
             await player.sync()
@@ -401,6 +475,8 @@ class ProtocolTest(WSTestBase):
             self.assertEqual(len(draft["choices"]), 3)
             self.assertEqual(draft["deck"], [])
             self.assertFalse(draft["done"])
+            # begin_draft from a late client must not move the shared deadline
+            self.assertEqual(float(draft["deadline"]), deadlines[player.pid])
             # other players' draft state is part of the shared snapshot, but
             # choices are only relevant to their owner
             self.assertIn(player.pid, player.state["draft_state"])
@@ -477,7 +553,10 @@ class ProtocolTest(WSTestBase):
         self.assertEqual(voting["index"], 0)
         self.assertEqual(voting["match_round"], 1)
         self.assertGreater(voting["vote_deadline"], self.clock.now)
-        self.assertLessEqual(voting["vote_deadline"], self.clock.now + VOTE_SECONDS + 0.5)
+        self.assertLessEqual(
+            voting["vote_deadline"],
+            self.clock.now + RULES_PAUSE + VOTE_SECONDS + 0.5,
+        )
 
         item = voting["items"][0]
         authors = set(item["players"])
@@ -561,8 +640,8 @@ class ProtocolTest(WSTestBase):
         assigned_at = state["films_assigned_at"]
         self.assertEqual(assigned_at, self.clock.now)
 
-        # nobody saves lineups: after GAME_SECONDS the tick auto-fills them
-        self.clock.advance(GAME_SECONDS + 0.2)
+        # nobody saves lineups: after the fixed window the tick auto-fills them
+        self.clock.advance(GAME_SECONDS + RULES_PAUSE + 0.2)
         state = await self.wait_state(
             host, lambda s: s.get("voting", {}).get("phase") == "voting"
         )
@@ -577,7 +656,7 @@ class ProtocolTest(WSTestBase):
         self.assertEqual(set(item["players"]), {host.pid, bob.pid})
         ack = await host.cmd("vote_none", "save_vote", {"index": 0, "choice": 0})
         self.assertFalse(ack["ok"])
-        self.clock.advance(VOTE_SECONDS + 0.1)
+        self.clock.advance(RULES_PAUSE + VOTE_SECONDS + 0.1)
         state = await self.wait_state(
             host, lambda s: s.get("voting", {}).get("phase") == "results"
         )
@@ -612,6 +691,14 @@ class ProtocolTest(WSTestBase):
             self.assertFalse(participant["drafted"])
             self.assertEqual(participant["films_done"], 0)
         self.assertIn("1", state.get("round_history", {}))
+        # the new round's draft states are already created by the server
+        self.assertEqual(set(state["draft_state"]), {host.pid, bob.pid})
+        for draft in state["draft_state"].values():
+            self.assertAlmostEqual(
+                float(draft["deadline"]),
+                self.clock.now + RULES_PAUSE + DRAFT_SECONDS,
+                delta=0.05,
+            )
 
         # round 2: draft -> film selection, turns expire automatically
         for player in players:
@@ -630,8 +717,10 @@ class ProtocolTest(WSTestBase):
         choice = state["film_choice"]
         self.assertEqual(len(choice["order"]), 2)
         self.assertEqual(len(choice["remaining"]), 4)
-        for expected_remaining in (3, 2):
-            self.clock.advance(15.1)
+        for turn_index, expected_remaining in enumerate((3, 2)):
+            self.clock.advance(
+                (RULES_PAUSE + TURN_SECONDS if turn_index == 0 else TURN_SECONDS) + 0.1
+            )
             state = await self.wait_state(
                 host,
                 lambda s, n=expected_remaining: len(s.get("film_choice", {}).get("remaining", []))

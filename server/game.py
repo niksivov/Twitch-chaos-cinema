@@ -218,6 +218,21 @@ class Room:
         # Secret participant tokens (never sent to other clients).
         self.tokens: dict[str, str] = {}
         self.tokens_by_participant: dict[str, str] = {}
+        # Participants whose last socket disconnected. The draft uses this to
+        # finish their remaining picks at the next deadline instead of making
+        # everyone wait through every single step.
+        self._offline_participants: set[str] = set()
+
+    def set_participant_online(self, participant_id: str, online: bool) -> None:
+        if not participant_id:
+            return
+        if online:
+            self._offline_participants.discard(participant_id)
+        else:
+            self._offline_participants.add(participant_id)
+
+    def _is_participant_offline(self, participant_id: str) -> bool:
+        return participant_id in self._offline_participants
 
     # -- identity / token ---------------------------------------------------
 
@@ -470,6 +485,7 @@ class Room:
         for key in ROUND_RUNTIME_KEYS:
             data.pop(key, None)
         self._clear_sidecars()
+        self._ensure_draft_states(now)
         return True
 
     def _demote_last_player(self, participants: list) -> bool:
@@ -528,6 +544,7 @@ class Room:
         else:
             data["film_rounds"] = self._build_film_rounds(players, film_ids)
         data["films_assigned_at"] = now
+        data["film_rules_pause"] = RULES_PAUSE
         return True
 
     def create_film_rounds_from_choice(self, now: float) -> bool:
@@ -578,7 +595,7 @@ class Room:
             rounds.append({"pairs": pairs_data})
         data["film_rounds"] = rounds
         data["films_assigned_at"] = now
-        data.pop("film_rules_pause", None)
+        data["film_rules_pause"] = RULES_PAUSE
         return True
 
     def _collect_player_history_films(self, data: dict, player_id: str) -> dict[str, bool]:
@@ -784,6 +801,7 @@ class Room:
                 item.pop("deck", None)
             data["participants"] = participants_value
         self._clear_sidecars()
+        self._ensure_draft_states(now)
         return True
 
     def get_film_rounds(self) -> list:
@@ -861,7 +879,48 @@ class Room:
     def _can_draft(self, participant_id: str) -> bool:
         return bool(participant_id) and self.is_player_role(participant_id)
 
+    def _ensure_draft_states(self, now: float) -> bool:
+        """Create server-owned draft states for every player.
+
+        Called when a game or a new round starts so no player's client has to
+        send a command before the shared draft clock starts. Existing states
+        are never touched, keeping the initial deadline identical for everyone.
+        """
+        data = self.data
+        if data.get("started") is not True:
+            return False
+        if len(self._actor_pool()) < round_deck_size(self._current_round()):
+            return False
+        states = self._draft_states(data)
+        deadline = now + RULES_PAUSE + DRAFT_SECONDS
+        created = False
+        for item in as_list(data.get("participants")):
+            if not isinstance(item, dict):
+                continue
+            role = str(item.get("role", ""))
+            if role not in ROLE_PLAYER_ROLES:
+                continue
+            participant_id = str(item.get("id", ""))
+            if not participant_id:
+                continue
+            stored = states.get(participant_id)
+            if isinstance(stored, dict) and stored:
+                continue
+            states[participant_id] = {
+                "deck": [],
+                "choices": self._make_choices([], participant_id),
+                "deadline": deadline,
+                "done": False,
+                "acted": False,
+            }
+            created = True
+        if created:
+            data["draft_state"] = states
+        return created
+
     def begin_draft(self, participant_id: str, now: float) -> bool:
+        # Kept for compatibility with older clients. The draft state (and its
+        # deadline) is already created by start_game / start_next_round.
         if not self._can_draft(participant_id):
             return False
         data = self.data
@@ -869,18 +928,11 @@ class Room:
             return False
         states = self._draft_states(data)
         stored = states.get(participant_id)
-        if isinstance(stored, dict) and stored:
-            return True
-        if len(self._actor_pool()) < round_deck_size(self._current_round()):
-            return False
-        states[participant_id] = {
-            "deck": [],
-            "choices": self._make_choices([], participant_id),
-            "deadline": now + DRAFT_SECONDS,
-            "done": False,
-        }
-        data["draft_state"] = states
-        return True
+        if not (isinstance(stored, dict) and stored):
+            self._ensure_draft_states(now)
+            states = self._draft_states(data)
+            stored = states.get(participant_id)
+        return isinstance(stored, dict) and bool(stored)
 
     def pick_draft_actor(self, participant_id: str, actor_id: str, now: float) -> bool:
         if not self._can_draft(participant_id) or not actor_id:
@@ -896,12 +948,13 @@ class Room:
         if state.get("done") is True:
             return False
         deadline = as_float(state.get("deadline", 0.0))
-        if deadline > 0.0 and now > deadline:
+        if deadline > 0.0 and now >= deadline:
             return False
         choices = string_array(state.get("choices", []))
         if actor_id not in choices:
             return False
         self._pick_into_state(data, participant_id, state, actor_id, now)
+        state["acted"] = True
         states[participant_id] = state
         data["draft_state"] = states
         return True
@@ -1048,30 +1101,6 @@ class Room:
         if deadline <= 0.0:
             return 0.0
         return max(deadline - now, 0.0)
-
-    def pause_film_clock_for_rules(self, now: float) -> bool:
-        data = self.data
-        if not data or not self._has_film_rounds(data):
-            return False
-        current = self._film_deadline(data)
-        if current <= 0.0:
-            return False
-        target = now + RULES_PAUSE + GAME_SECONDS
-        if target <= current:
-            return True
-        data["film_rules_pause"] = as_float(data.get("film_rules_pause", 0.0)) + (target - current)
-        return True
-
-    def anchor_film_clock_after_rules(self, now: float) -> bool:
-        data = self.data
-        if not data or not self._has_film_rounds(data):
-            return False
-        assigned_at = as_float(data.get("films_assigned_at", 0.0))
-        if assigned_at <= 0.0:
-            return False
-        target = now + GAME_SECONDS
-        data["film_rules_pause"] = max(target - assigned_at - GAME_SECONDS, 0.0)
-        return True
 
     def save_film_progress(
         self, participant_id: str, round_number: int, slot_ids: list, now: float
@@ -1222,6 +1251,36 @@ class Room:
             result[i] = slots[i]
         return result
 
+    def _complete_draft_state(
+        self, data: dict, player_id: str, state: dict, now: float
+    ) -> None:
+        """Randomly finish every remaining pick of one player."""
+        round_number = current_round_from(data)
+        deck_size = round_deck_size(round_number)
+        manual_picks = round_manual_picks(round_number)
+        for _ in range(deck_size + 2):
+            if state.get("done") is True:
+                break
+            deck = string_array(state.get("deck", []))
+            if len(deck) >= deck_size:
+                state["done"] = True
+                state["choices"] = []
+                state["deadline"] = 0.0
+                state["deck"] = deck
+                self._mark_drafted(data, player_id, deck)
+                break
+            if len(deck) >= manual_picks:
+                self._pick_into_state(data, player_id, state, "", now)
+                continue
+            choices = string_array(state.get("choices", []))
+            if not choices:
+                choices = self._make_choices(deck, player_id)
+                state["choices"] = choices
+            if not choices:
+                break
+            picked = self.rng.choice(choices)
+            self._pick_into_state(data, player_id, state, picked, now)
+
     def _tick_drafts(self, data: dict, now: float) -> bool:
         if self._has_film_rounds(data):
             return False
@@ -1240,7 +1299,16 @@ class Room:
             deadline = as_float(state.get("deadline", 0.0))
             if deadline > 0.0 and now < deadline:
                 continue
+            player_id = str(key)
             deck = string_array(state.get("deck", []))
+            # Variant A: a player who never made a draft pick or whose last
+            # socket is gone is finished in one go at the first timeout.
+            # Active players keep the normal 15s per step.
+            if state.get("acted") is not True or self._is_participant_offline(player_id):
+                self._complete_draft_state(data, player_id, state, now)
+                states[key] = state
+                changed = True
+                continue
             choices = string_array(state.get("choices", []))
             if not choices:
                 if len(deck) >= deck_size:
@@ -1248,17 +1316,17 @@ class Room:
                     state["choices"] = []
                     state["deadline"] = 0.0
                     state["deck"] = deck
-                    self._mark_drafted(data, str(key), deck)
+                    self._mark_drafted(data, player_id, deck)
                 elif len(deck) >= manual_picks:
-                    self._pick_into_state(data, str(key), state, "", now)
+                    self._pick_into_state(data, player_id, state, "", now)
                 else:
-                    state["choices"] = self._make_choices(deck, str(key))
+                    state["choices"] = self._make_choices(deck, player_id)
                     state["deadline"] = now + DRAFT_SECONDS
                 states[key] = state
                 changed = True
                 continue
             picked = self.rng.choice(choices)
-            self._pick_into_state(data, str(key), state, picked, now)
+            self._pick_into_state(data, player_id, state, picked, now)
             states[key] = state
             changed = True
         if changed:
@@ -1497,7 +1565,10 @@ class Room:
             return False
         items = self._build_voting_items()
         phase = VOTING_PHASE_VOTING if items else VOTING_PHASE_FINISHED
-        deadline = now + VOTE_SECONDS if phase == VOTING_PHASE_VOTING else 0.0
+        # The first item includes the fixed rules-overlay allowance once.
+        deadline = (
+            now + RULES_PAUSE + VOTE_SECONDS if phase == VOTING_PHASE_VOTING else 0.0
+        )
         data["voting"] = {
             "index": 0,
             "phase": phase,
@@ -1580,30 +1651,6 @@ class Room:
             voting["index"] = index + 1
             voting["phase"] = VOTING_PHASE_VOTING
             voting["vote_deadline"] = now + VOTE_SECONDS
-        data["voting"] = voting
-        return True
-
-    def pause_vote_for_rules(self, now: float) -> bool:
-        data = self.data
-        voting = self._voting(data)
-        if not voting or str(voting.get("phase", "")) != VOTING_PHASE_VOTING:
-            return False
-        deadline = as_float(voting.get("vote_deadline", 0.0))
-        if deadline <= 0.0:
-            deadline = as_float(voting.get("created_at", 0.0)) + VOTE_SECONDS
-        target = now + RULES_PAUSE + VOTE_SECONDS
-        if target <= deadline:
-            return True
-        voting["vote_deadline"] = target
-        data["voting"] = voting
-        return True
-
-    def anchor_vote_after_rules(self, now: float) -> bool:
-        data = self.data
-        voting = self._voting(data)
-        if not voting or str(voting.get("phase", "")) != VOTING_PHASE_VOTING:
-            return False
-        voting["vote_deadline"] = now + VOTE_SECONDS
         data["voting"] = voting
         return True
 
@@ -1741,7 +1788,7 @@ class Room:
             "remaining": list(films),
             "order": order,
             "turn_index": 0,
-            "turn_deadline": now + TURN_SECONDS,
+            "turn_deadline": now + RULES_PAUSE + TURN_SECONDS,
             "excluded": [],
             "created_at": now,
             "finished_at": 0.0,
@@ -1840,30 +1887,6 @@ class Room:
         finished = self._apply_exclusion(data, choice, film_id, True, now)
         if finished:
             self.create_film_rounds_from_choice(now)
-        return True
-
-    def pause_turn_for_rules(self, now: float) -> bool:
-        data = self.data
-        choice = self._selection(data)
-        if not choice or str(choice.get("phase", "")) != PHASE_CHOOSING:
-            return False
-        deadline = as_float(choice.get("turn_deadline", 0.0))
-        if deadline <= 0.0:
-            deadline = as_float(choice.get("created_at", 0.0)) + TURN_SECONDS
-        target = now + RULES_PAUSE + TURN_SECONDS
-        if target <= deadline:
-            return True
-        choice["turn_deadline"] = target
-        data["film_choice"] = choice
-        return True
-
-    def anchor_turn_after_rules(self, now: float) -> bool:
-        data = self.data
-        choice = self._selection(data)
-        if not choice or str(choice.get("phase", "")) != PHASE_CHOOSING:
-            return False
-        choice["turn_deadline"] = now + TURN_SECONDS
-        data["film_choice"] = choice
         return True
 
     def _tick_film_selection(self, now: float) -> bool:
@@ -2048,20 +2071,20 @@ class Room:
             ok = self.save_vote(
                 participant_id, as_int(args.get("index", -1), -1), as_int(args.get("choice", -1), -1), now
             )
-        elif cmd == "pause_vote_for_rules":
-            ok = self.pause_vote_for_rules(now)
-        elif cmd == "anchor_vote_after_rules":
-            ok = self.anchor_vote_after_rules(now)
-        elif cmd == "pause_film_clock_for_rules":
-            ok = self.pause_film_clock_for_rules(now)
-        elif cmd == "anchor_film_clock_after_rules":
-            ok = self.anchor_film_clock_after_rules(now)
+        elif cmd in (
+            "pause_vote_for_rules",
+            "anchor_vote_after_rules",
+            "pause_film_clock_for_rules",
+            "anchor_film_clock_after_rules",
+            "pause_turn_for_rules",
+            "anchor_turn_after_rules",
+        ):
+            # Legacy clients sent these around their local rules overlay.
+            # Accept as a no-op: shared deadlines are owned by the server and
+            # fixed rules allowance is baked into each phase's initial deadline.
+            ok = True
         elif cmd == "exclude_film":
             ok = self.exclude_film(participant_id, str(args.get("film_id", "") or ""), now)
-        elif cmd == "pause_turn_for_rules":
-            ok = self.pause_turn_for_rules(now)
-        elif cmd == "anchor_turn_after_rules":
-            ok = self.anchor_turn_after_rules(now)
         elif cmd == "restart_match":
             ok = self.restart_match(participant_id, now)
         else:
